@@ -1,0 +1,17 @@
+next
+last
+this
+past
+coming
+following
+previous
+ago
+in
+after
+before
+since
+until
+till
+by
+around
+about

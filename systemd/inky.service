@@ -1,0 +1,25 @@
+# Installed to ~/.config/systemd/user/ by `make deploy` / `make deploy-full`.
+# Edit it here, not on the NUC: a deploy overwrites the installed copy.
+[Unit]
+Description=inky Telegram bot
+# Ordering only: a user unit can't see the system network-online.target,
+# so ExecStartPre below does the actual waiting.
+After=network-online.target ollama.service
+Wants=ollama.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/inky-release
+# At boot the Wi-Fi comes up after the user manager starts the bot, and
+# pe4kin's start then times out reaching Telegram. Wait for NetworkManager
+# to report a connection first. 60s stays under the 90s start timeout; the
+# leading "-" starts the bot anyway if that runs out, and Restart= retries.
+ExecStartPre=-/usr/bin/nm-online -q -t 60
+ExecStart=%h/inky-release/bin/inky foreground
+ExecStop=%h/inky-release/bin/inky stop
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

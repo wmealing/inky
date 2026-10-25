@@ -1,0 +1,82 @@
+-module(track_tests).
+
+%% Validation and parsing: everything that stands between the outside world
+%% and track_engine.
+
+-include_lib("eunit/include/eunit.hrl").
+
+norm_ident_test() ->
+    ?assertEqual({mac, <<"aa:bb:cc:dd:ee:ff">>}, track:norm_ident({mac, "AA-BB-CC-DD-EE-FF"})),
+    ?assertEqual({owntracks, <<"wade">>, <<"pixel">>}, track:norm_ident({owntracks, wade, "pixel"})).
+
+validate_ident_test() ->
+    ?assertMatch({ok, {mac, _}}, track:validate_ident({mac, <<"aa:bb:cc:dd:ee:ff">>})),
+    ?assertEqual({error, bad_mac}, track:validate_ident({mac, <<"aa:bb">>})),
+    ?assertMatch({ok, {ip, <<"192.168.1.20">>}}, track:validate_ident({ip, "192.168.1.20"})),
+    ?assertEqual({error, bad_ip}, track:validate_ident({ip, <<"192.168.1.20; rm -rf /">>})),
+    ?assertMatch({ok, {ble, _}}, track:validate_ident({ble, <<"tile:abcd">>})),
+    ?assertEqual({error, bad_ble}, track:validate_ident({ble, <<>>})),
+    ?assertEqual({error, unknown_ident_type}, track:validate_ident({bogus, 1})),
+    ?assertEqual({error, bad_ident}, track:validate_ident({mac, 42})).
+
+validate_obs_test() ->
+    ?assertEqual({ok, {room, <<"lounge">>, 1.5}}, track:validate_obs({room, lounge, 1.5})),
+    ?assertMatch({error, _}, track:validate_obs({room, <<"lounge">>, -1})),
+    ?assertMatch({ok, _}, track:validate_obs({gps, -27.4, 153.0, 10})),
+    ?assertMatch({error, _}, track:validate_obs({gps, 91, 153.0, 10})),
+    ?assertMatch({ok, _}, track:validate_obs({lan, up})),
+    ?assertMatch({error, _}, track:validate_obs({lan, sideways})),
+    ?assertEqual({ok, {zone, <<"work">>, enter}}, track:validate_obs({zone, "work", enter})),
+    ?assertEqual({error, unknown_obs_type}, track:validate_obs(hello)).
+
+norm_mac_test() ->
+    ?assertEqual(<<"0a:41:15:3d:ae:54">>, track_lan:norm_mac("a:41:15:3d:ae:54")),
+    ?assertEqual(<<"3c:31:74:01:ba:87">>, track_lan:norm_mac("3C:31:74:1:BA:87")).
+
+parse_arp_darwin_test() ->
+    Out = "? (192.168.1.1) at 60:95:f8:b0:5e:48 on en0 ifscope [ethernet]\n"
+          "? (192.168.1.20) at a:41:15:3d:ae:54 on en0 ifscope [ethernet]\n"
+          "? (192.168.1.103) at (incomplete) on en0 ifscope [ethernet]\n",
+    ?assertEqual([{<<"192.168.1.1">>, <<"60:95:f8:b0:5e:48">>, stale},
+                  {<<"192.168.1.20">>, <<"0a:41:15:3d:ae:54">>, stale}],
+                 track_lan:parse_arp(darwin, Out)).
+
+parse_arp_linux_test() ->
+    Out = "192.168.1.1 dev eth0 lladdr 60:95:f8:b0:5e:48 REACHABLE\n"
+          "192.168.1.20 dev eth0 lladdr 0a:41:15:3d:ae:54 STALE\n"
+          "192.168.1.21 dev eth0 lladdr 0a:41:15:3d:ae:55 router DELAY\n"
+          "192.168.1.30 dev eth0  FAILED\n"
+          "192.168.1.31 dev eth0 lladdr 0a:41:15:3d:ae:56 FAILED\n",
+    ?assertEqual([{<<"192.168.1.1">>, <<"60:95:f8:b0:5e:48">>, reachable},
+                  {<<"192.168.1.20">>, <<"0a:41:15:3d:ae:54">>, stale},
+                  {<<"192.168.1.21">>, <<"0a:41:15:3d:ae:55">>, stale}],
+                 track_lan:parse_arp(linux, Out)).
+
+multicast_test() ->
+    ?assert(track_lan:multicast(<<"01:00:5e:00:00:fb">>)),
+    ?assert(track_lan:multicast(<<"33:33:00:00:00:01">>)),
+    ?assert(track_lan:multicast(<<"ff:ff:ff:ff:ff:ff">>)),
+    ?assertNot(track_lan:multicast(<<"60:95:f8:b0:5e:48">>)),
+    %% Locally administered (randomised phone MACs) are still unicast.
+    ?assertNot(track_lan:multicast(<<"0a:41:15:3d:ae:54">>)).
+
+subnet_test() ->
+    ?assertEqual({ok, {{192, 168, 1, 0}, 24}}, track_lan:parse_subnet("192.168.1.77/24")),
+    ?assertMatch({error, _}, track_lan:parse_subnet("192.168.1.0/8")),
+    ?assertMatch({error, _}, track_lan:parse_subnet(<<"nonsense">>)),
+    Hosts = track_lan:subnet_hosts({{192, 168, 1, 0}, 24}),
+    ?assertEqual(254, length(Hosts)),
+    ?assertEqual({192, 168, 1, 1}, hd(Hosts)),
+    ?assertEqual({192, 168, 1, 254}, lists:last(Hosts)),
+    ?assertEqual(2, length(track_lan:subnet_hosts({{10, 0, 0, 0}, 30}))).
+
+label_test() ->
+    ?assertEqual(<<"wade_phone">>, track:label(wade_phone)),
+    ?assertEqual(<<"aa:bb:cc:dd:ee:ff">>, track:label({mac, <<"aa:bb:cc:dd:ee:ff">>})),
+    ?assertEqual(<<"ble:tile:1">>, track:label({ble, <<"tile:1">>})).
+
+private_mac_test() ->
+    ?assert(track:private_mac({mac, <<"0a:41:15:3d:ae:54">>})),
+    ?assert(track:private_mac(<<"7a:49:f6:07:fe:1b">>)),
+    ?assertNot(track:private_mac(<<"60:95:f8:b0:5e:48">>)),
+    ?assertNot(track:private_mac({ble, <<"x">>})).

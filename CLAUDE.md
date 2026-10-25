@@ -15,9 +15,14 @@ hardware control / server monitoring.
 ```bash
 rebar3 compile          # build
 rebar3 shell            # run the app (loads config/sys.config, starts gun/pe4kin/inky)
+rebar3 eunit            # tests (test/: tracking inference, validation, ARP parsing)
 ```
 
-There is no test suite, linter, or CI configured yet.
+There is no linter or CI configured yet.
+
+Deploying to the NUC: `make deploy` from the Mac. See `Makefile.md`. The bot's
+systemd user unit is tracked in `systemd/inky.service` and installed by every deploy,
+so edit it there rather than on the NUC.
 
 ### Running as a release
 
@@ -53,6 +58,25 @@ cp config/bot.config.example config/bot.config
 Requires Erlang/OTP 27+, Rebar3, and a local Ollama instance serving `llama3.2` (or
 another model) at `http://localhost:11434`.
 
+## Layout
+
+`src/` is split by role. rebar3 compiles subdirectories, and tools, sensors, controllers
+and track sources are discovered from the app's module list, so a module's folder is
+purely for people:
+
+- `src/core/`: the bot, `ollama_worker`, app/supervisor, `message_user`, `inky_files`,
+  `inky_fmt`, lifecycle/version, `validate`, `reload`.
+- `src/sensors/`: the `inky_sensor` behaviour, its server/supervisor, `host_sensor`,
+  `beam_sensor`.
+- `src/tools/`: read-only things the model can call (`inky_tool`): `inky_tools`,
+  `read_file_tool`, `weather_tool`, `sensor_tool`.
+- `src/controllers/`: things that change the world (`inky_controller`):
+  `inky_controllers`, `execute_tool`, `write_file_tool`.
+- `src/track/`, `src/fact/`, `src/samsung/`: whole features. Each keeps its own
+  sensor and tool/controller (`track_sensor`, `fact_tool`, `samsung_sensor`,
+  `samsung_controller`, ...) with it rather than in the folders above.
+- `include/`: all `.hrl` files.
+
 ## Architecture
 
 **Supervision tree** (`inky_sup`): one supervisor with two permanent workers —
@@ -79,6 +103,17 @@ as well, which caused two real bugs, now fixed:
 If startup/reconnect logic is touched again, keep subscribe+poll-start both inside
 `init/1`, using `self()`.
 
+**Start/stop notices** (`inky_lifecycle`): `inky_app:start/2` sends a start message
+once `inky_sup` is up. `inky_app:prep_stop/1` sends "shutting down" with
+`message_user:send_sync/2` (5s cap) before the tree is torn down, the last point
+where pe4kin still works. That covers anything going through `init:stop/0`: systemd,
+`bin/inky stop`, SIGTERM. A killed or crashed VM can't send one, so
+`data/lifecycle.term` holds `{running, T}` or `{stopped, T}`. The next start says
+"back up, down for N" or "started after an UNEXPECTED stop". Both messages end with
+the version from `inky_version`: `make deploy` writes `priv/version` (deploy time,
+git commit, ", modified" if uncommitted), read once at start into a persistent_term.
+`inky.erl` answers `/version` with it directly; `make version` asks the running node.
+
 **Message flow**: pe4kin delivers `{pe4kin_update, _, Update}` to `inky` (the gen_server
 subscribed to updates). `inky` pulls chat id / text / username out of the raw Telegram
 map, calls `validate:for/1` to gate on username (currently hardcoded to allow only
@@ -93,6 +128,88 @@ dispatches each to `dispatch_local_tool/2`, appends the tool results and assista
 message to history, and recurses until Ollama returns a plain `content` message. Only one
 tool exists today (`get_weather`, hardcoded response) — this is the pattern to extend
 when adding real tool dispatch (e.g. shelling out, hardware control).
+
+**Controllers** (`inky_controller` / `inky_controllers`): tools only look; anything
+that acts is a controller instead. It declares `actions/0` (each with a JSON-schema
+`parameters`) plus `matches/1`, `needs_confirm/2`, `act/2` and optionally `describe/2`.
+`inky_controllers` offers each action to the model as a function, named after the
+controller when it has one action (`execute_file`, `write_file`, unchanged from when
+they were tools) and `Name_Action` otherwise. `inky_tools:relevant_schemas/1` and
+`dispatch/2` fall through to it, so `ollama_worker` sees controllers as tools. When
+`needs_confirm/2` is true, `request/2` returns `{confirm, Prompt, Request}`;
+`ollama_worker` sends the prompt and keeps the request in `#state.pending` until the
+next message, which carries it out (`perform/1`) if it's a yes and drops it otherwise.
+`execute_file` confirms commands on `execute_tool`'s `?NEEDS_YES` list and anything with
+shell syntax; `write_file` confirms overwriting an existing file. Every action carried
+out is logged, one line each, to `data/controllers.log` (`controller_log` app env).
+Hardware control (lights, the Samsung appliances below) belongs here.
+
+**Samsung appliances (SmartThings)** (`src/samsung/`): the washer/dryer, read as a
+sensor and driven as a controller, all through the SmartThings cloud REST API.
+
+- `smartthings` is the thin REST client (`devices/0`, `status/1`, `command/4`). It
+  only spends a token and parses JSON; the `parse_*` functions are pure and
+  unit-tested against the API's shapes. On a 401 it asks `smartthings_auth` for a
+  fresh token and retries once.
+- `smartthings_auth` is a gen_server (a permanent child of `inky_sup`) that owns the
+  access token in one of two modes, chosen from the `smartthings` app env:
+  **OAuth** (`client_id`/`client_secret`/`refresh_token`) or a **personal token**
+  (`token`, which SmartThings expires in 24h). In OAuth mode it refreshes when the
+  token nears expiry or after a 401. SmartThings **rotates the refresh token on every
+  refresh** and invalidates the old one, so refreshing is serialised through this one
+  gen_server (a race would strand us) and the rotated token is persisted to
+  `data/smartthings.oauth` (outside the rsync'd tree, kept across deploys) and read
+  back in preference to the bootstrap `refresh_token` in config. The one-time OAuth
+  bootstrap is written up in `config/sys.config.example`. With no credentials the
+  mode is `none` and the sensor just reports "not set up".
+- `samsung_sensor` (`appliances`) lists the laundry devices (re-listed every 10 min),
+  polls each one's status on the sensor timer, and renders a line like
+  "Dryer (dryer): running, drying, done about 21:26 (15m left), remote control off".
+  Its `alerts/2` is edge-triggered on `run → stop`, so the bot says "Dryer has
+  finished." on its own; `resolved({finished,_})` is `silent`, so no "all clear"
+  follows.
+- `samsung_controller` (`appliance`) starts/pauses/stops a machine. Starting or
+  stopping waits for a yes (`needs_confirm`); pausing doesn't. A remote start is
+  refused locally when the machine's remote control is off, because Samsung rejects
+  it anyway — the "Smart Control" button has to be pressed at the machine first.
+- `samsung_coap` is a from-scratch CoAP/DTLS (RFC 7252 + 7959 block-wise) client for
+  the **local** OCF protocol the appliance also speaks on UDP 5684, using the
+  `erl_cbor` dep to decode payloads. It is **not wired into the sensor/controller**:
+  the transport and discovery resources (`/oic/res`, `/oic/d`, `/oic/sec/doxm`) are
+  reachable without a certificate, but reading actual state (`/operational/state`)
+  returns 4.01 Unauthorized — the device's `sct` credential bitmask is certificate-
+  only, and obtaining that cert needs Samsung's undocumented provisioning. It is kept
+  for diagnosis (`samsung_coap:diagnose/1`) and as the basis for a future local path
+  if the certificate problem is ever solved; the cloud is the working route today.
+
+**Tool results**: a plain binary from `dispatch/1` is re-worded by the model if the
+tool's `interpret/0` is true, else sent as-is. A tool can override that per result:
+`{formatted, Text}` is sent exactly as written, `{preformatted, Text}` in a monospace
+`<pre>` block (HTML-escaped, split between lines under Telegram's 4096 cap) so tables
+line up. `where_is` returns `{formatted, _}`, `execute_file` `{preformatted, _}`.
+
+**File tools** (`read_file`, `write_file`, `execute_file`): every path goes through
+`inky_files:resolve/2`. It checks against per-kind roots from the `files` app env
+(defaults: read/write `~/inky` and `~/inky-work`, execute `~/inky-work`), resolves
+`..` and symlinks, and always refuses secrets (`sys.config`, `bot.config*`,
+`vm.args`, `.erlang.cookie`, `.ssh`). `read_file` also lists directories and expands
+globs (12 KB of content per call, saying what it left out). With `show: true` it
+returns `{preformatted, _}`; otherwise the model answers from it, using the tool's
+own `interpret_instruction/0` (an optional `inky_tool` callback). `execute_file` also
+takes a bare command name ("date", "df -h"): a same-named executable in the first
+execute root wins, else `os:find_executable/1` on PATH. It runs without a shell, in
+the first execute root, and refuses arguments naming secrets (`sh -c` gets round
+that, so PATH lookup effectively allows any command to the allowlisted user). A chat
+message starting "run"/"execute"/"launch" whose command is recognisable is run by
+`execute_tool:chat/1` from `inky.erl`, before the model: qwen would otherwise
+sometimes skip the tool and invent the output from earlier replies. The opposite
+miss, the model writing a ```` ```bash ```` block instead of calling the tool (it
+isn't offered unless `matches/1` hits), is caught in `ollama_worker:after_answer/4`
+on the plain-answer path only, and handed to the `execute_file` controller
+(`execute_tool:script_args/1`). One simple command runs at once. Anything on
+`?NEEDS_YES`, shell syntax, or several lines waits for a yes, then runs under `sh -c`. On the NUC,
+`~/inky` is the copy `make deploy` rsyncs with `--delete`, so edits the bot makes
+there are overwritten by the next deploy.
 
 **Sensors** (`inky_sensor` / `inky_sensor_server` / `inky_sensor_sup`): background
 pollers, deliberately *not* `inky_tool` modules. Tool dispatch happens inside
@@ -150,6 +267,49 @@ touch it:
 `inky_fmt` holds the shared byte/duration/percentage formatting both sensors use, so
 sensor output reads consistently; sensors return raw numbers and leave spelling to it.
 
+**Device tracking** (`track_*`, design in `tracking-plan.md`): where each *device*
+(configured or discovered on the network) is (home/away/zone/unknown, plus room). Deliberately not where *people* are.
+That's a later layer. `track_sup` (own restart budget, `rest_for_one`) runs a `pg`
+scope `track`, then `track_store`, then `track_engine`, then `track_source_sup`.
+- `track_store` starts **Mnesia itself**, in `data/mnesia/<node name>`, because a
+  schema is tied to its node name. It creates the tables (`track.hrl` records = tables). It
+  re-seeds subjects/devices/identifiers/places from the `track` app env on every boot,
+  keeping discovered devices. Records may only grow by *appending* fields: that is
+  migrated automatically, and anything else stops startup.
+- Sources (`-behaviour(track_source)`, auto-discovered, `enabled/0` gates them) validate
+  input with `track:validate_*` and cast `track_engine:observe/3`. `track_erl` is
+  registered `track_inbox` (plain Erlang messages, local or from other nodes via `pg`
+  group `track_inputs`). `track_lan` sweeps each local subnet with one UDP datagram
+  per address (forcing ARP resolution), then pings what ARP knows. Names come from
+  `track_mdns` (plain-Erlang reverse mDNS over multicast, legacy-unicast mode, so no
+  port 5353 bind), falling back to reverse DNS.
+- **Auto-discovery**: an unknown identifier from a source in `track:discovery()`
+  (default `[lan, erl]`) gets a device with `origin = discovered`, no owner, and the
+  identifier itself as its id. Never an atom, since it comes from the network. Config
+  claims a discovered identifier by listing it; `track:forget/1` removes one. Code that
+  prints a device id must use `track:label/1`, not `atom_to_list/1`.
+- **Ownership**: subjects are `person | pet | vehicle | place`. Besides config, they
+  can be added and devices assigned over Telegram by `track_chat`, which `inky.erl`
+  calls *before* the LLM ("X belongs to Y", "Y is a person", "who owns X",
+  "remove owner Y", `/owners`, "I am Wade" then "X is mine", "X is a laptop",
+  "X is my phone"). Device kinds come from a fixed word list in `track_chat`
+  (`?DEVICE_KINDS`), so chat never creates atoms. It pattern-matches rather than offering a tool,
+  because these write state and qwen drops tool calls. It only acts when the device
+  or owner is recognised, so ordinary sentences still reach the model. Chat state
+  survives reseeds: subjects carry `origin = chat` and aren't cleared; per-device
+  owner/kind overrides live in `track_owner` (`keep` = not set), re-applied after
+  config devices are rewritten (chat beats config); "I am Wade" links a Telegram
+  username to a subject in `track_link`, checked after config's `telegram`. Chat writes call `mnesia:sync_log()`, because an abrupt VM
+  exit otherwise loses Mnesia's unsynced log. `where_is` with no name summarises per
+  owner (`track:subject_status/1`, pure), listing the devices behind each answer.
+- `track_engine` writes every observation to a `disk_log` wrap log first, keeps the
+  newest evidence per device/slot in ETS, and runs `track_infer` (pure; all the rules
+  are there and unit-tested). On a macro/room change it closes and opens a
+  `track_stay` and sends `{track, {device, Id}, Event}` to `pg` group `track_events`.
+  A 15s tick re-infers everything, because staleness changes state too.
+- `track_tool` (`where_is`) and `track_sensor` (pipeline health) plug into the existing
+  tool/sensor discovery. `track:where()` prints everything in the shell.
+
 **Health/reconnect logic** in `inky` (`?POLL_HEARTBEAT_INTERVAL` / `?POLL_TIMEOUT`):
 a self-rescheduling `check_polling_health` message checks `last_update_time` and casts
 `restart_polling_now` if polling looks dead — but `last_update_time` is only ever set at
@@ -157,8 +317,8 @@ a self-rescheduling `check_polling_health` message checks `last_update_time` and
 currently fire after `?POLL_TIMEOUT` regardless of live traffic. Note this if asked to
 fix or extend the reconnect behavior.
 
-**Two identical record definitions**: `#auth_state{}` is defined in both `src/bot.hrl`
-and `src/records.hrl`. `bot.hrl` also defines `#bot_message{}` (currently unused). Check
+**Two identical record definitions**: `#auth_state{}` is defined in both `include/bot.hrl`
+and `include/records.hrl`. `bot.hrl` also defines `#bot_message{}` (currently unused). Check
 which header a module includes before assuming both are kept in sync.
 
 ## Known rough edges worth flagging if touched
@@ -166,6 +326,5 @@ which header a module includes before assuming both are kept in sync.
 - `config/bot.config.example` (tracked in git) contains what appears to be a real
   Telegram bot token rather than a placeholder — flag this to the user rather than
   assuming it's safe to reuse or ignore.
-- `src/validate.beam` (a compiled artifact) is checked into `src/` alongside the source.
 - Access control (`validate:for/1`) is a hardcoded single-username allowlist, not
   config-driven.

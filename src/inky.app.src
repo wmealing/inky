@@ -8,7 +8,8 @@
         stdlib,
         hackney,
         gun,
-        pe4kin
+        pe4kin,
+        erl_cbor
     ]},
     {env, [{name, undefined}, {token, undefined}]},
     {modules, []},

@@ -1,0 +1,143 @@
+# Makefile: deploying inky to the NUC
+
+Run every target **from the Mac**, in the repo directory, as your normal user. A root
+shell (prompt ending in `#`) fails with `Error 126` and would leave root-owned files
+in `_build`.
+
+```bash
+cd ~/Projects/erlang/inky
+make deploy
+```
+
+SSH reuses one connection per run, so you are asked for `bot`'s password once.
+
+## Running it on the NUC itself
+
+The same targets work on the NUC, from `~/inky`:
+
+```bash
+ssh bot@192.168.1.91
+cd ~/inky && make deploy
+```
+
+When the hostname is `fedora`, nothing goes over ssh: the remote steps run
+locally, from `$HOME` as an ssh login would, with `~/.local/bin` on the PATH (for
+`rebar3`). Run from `~/inky`, there is nothing to sync. Run from another checkout,
+it is rsynced into `~/inky` as from the Mac.
+
+- **Edits made directly in `~/inky` are lost** on the next deploy from the Mac,
+  which overwrites that directory.
+- **Version string:** `~/inky` has no `.git`, so the version reads
+  `2026-10-22 02:37 (no git, built on fedora)`.
+- **Overrides:** a different hostname is set with `NUC_HOSTNAME=...`.
+  `LOCAL=no` forces ssh.
+
+## Targets
+
+| Target | What it does |
+|---|---|
+| `make deploy` | The usual one. Runs the tests locally, syncs the source, builds on the NUC, swaps in the new code, restarts, checks status. |
+| `make deploy-full` | Installs the whole release, Erlang runtime included. Needed for a first install, or after changing `config/sys.config` or dependencies (`rebar.config`). |
+| `make version` | Which deploy the NUC is running, e.g. `2026-10-22 14:05 (git 29128c4, modified)`. |
+| `make status` | Is the service running? Fails, and says why, if a hand-started `bin/inky` holds the node name. |
+| `make logs` | Follows the bot's log (`journalctl -f`). Ctrl-C to stop. |
+| `make restart` / `make stop` / `make start` | `systemctl --user ... inky` on the NUC. |
+| `make test` | Just the local tests (`rebar3 eunit`). |
+| `make sync` / `make build` | The first steps of a deploy on their own: copy the source / copy and build. Nothing is installed. |
+
+## What `make deploy` does
+
+1. **`rebar3 eunit` on the Mac.** A failing test stops the deploy before anything
+   reaches the NUC.
+2. **Stamps the version.** Writes `priv/version` (gitignored): the deploy's local
+   date and time, the git commit, and `, modified` if there were uncommitted changes.
+   The bot reads it once at start, sends it in its start and shutdown messages, and
+   answers `/version` (or "what version are you running?") with it.
+3. **`rsync` the source** to `~/inky` on the NUC. It skips `_build`, `data`, logs and
+   `.git`. Your `config/sys.config` (bot token, API keys) is copied.
+4. **`rebar3 as prod release` on the NUC.** The release is built there, not on the
+   Mac, because it bundles the Erlang runtime and hackney's QUIC NIF, both of which
+   must be compiled for Linux.
+5. **Swaps the code into `~/inky-release`:**
+   - `lib/inky-0.1.0`: the compiled code.
+   - The boot files in `releases/0.1.0`. The release runs in embedded mode, which
+     loads only the modules its boot script lists. Without fresh boot files, a
+     *new* module would never load.
+   - `vm.args` (the Erlang cookie) and `sys.config` are left alone.
+   - **The systemd unit:** `systemd/inky.service` from the repo goes to
+     `~/.config/systemd/user/`. If it changed, systemd is reloaded and the unit
+     re-enabled. A warning is printed if linger is off for `bot`, since without
+     linger the bot only starts once someone logs in.
+6. **`systemctl --user restart inky`**, then `make status`, which prints the running
+   version.
+
+## What `make deploy-full` does
+
+Same steps 1–4, then:
+- **Stops the service first.** A running VM's files can't be overwritten ("Text file
+  busy").
+- **Copies the whole release** over `~/inky-release`.
+- **Installs the systemd unit**, the same way `make deploy` does.
+- **Puts the cookie back.** It keeps the existing random one, or makes a new one if
+  there is none or it's still the default `inky`.
+- **Starts the service.**
+
+## What is never touched
+
+- **`~/inky-release/data`:** the Mnesia database (devices, owners, history) and the
+  facts store.
+- **The random cookie** in `releases/0.1.0/vm.args`. Erlang distribution is
+  reachable from the LAN, so it must not be the guessable default. `bin/inky
+  remote_console` and `bin/inky eval` read it from there, so they still work.
+
+## Settings
+
+Override any of these on the command line, e.g. `make deploy NUC=bot@10.0.0.5`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NUC` | `bot@192.168.1.91` | SSH target |
+| `SRC_DIR` | `inky` | Source/build directory on the NUC (relative to `~`) |
+| `REL_DIR` | `inky-release` | Installed release on the NUC |
+| `VSN` | `0.1.0` | Release version (must match `rebar.config`) |
+| `NUC_HOSTNAME` | `fedora` | On a host with this name, run locally instead of over ssh |
+| `LOCAL` | `yes` on the NUC | `no` forces ssh |
+
+## On the NUC
+
+Both the bot and Ollama run as **user services** of `bot`. Linger is on, so they
+keep running without a login and start at boot.
+
+`inky.service` is tracked in `systemd/` and installed by every deploy, so edit it
+there: changes made on the NUC are overwritten. At boot the user manager starts
+before the Wi-Fi is up, and a user unit can't wait on the system
+`network-online.target`. The unit therefore runs `nm-online -t 60` before starting
+the bot. If that times out, the bot starts anyway and `Restart=on-failure` retries
+every 10s. (`ollama.service` is still hand-made on the NUC. It only listens on
+localhost, so it doesn't need the network.)
+
+```bash
+systemctl --user status inky ollama
+journalctl --user -u inky -f
+```
+
+**Don't start inky by hand** with `bin/inky foreground` or `bin/inky stop`/`start`
+while the service is enabled. A second node takes the name `inky@fedora`, and
+systemd's own node then fails to start and crash-loops until the hand-started one
+exits. Use `systemctl --user restart|stop|start inky` (or the make targets).
+`make status` detects this case.
+
+To see the running version on the NUC itself:
+
+```bash
+~/inky-release/bin/inky eval 'inky_version:get().'
+```
+
+The NUC's tools live in `~/.local` (no sudo): `rebar3`, a prebuilt `cmake` (hackney
+needs it), and Ollama.
+
+## Notes
+
+- **Old make:** macOS ships GNU Make 3.81, so the Makefile avoids newer features.
+  Each remote step is one shell line.
+- **Version bumps:** changing the release version means updating `VSN` too.

@@ -1,0 +1,103 @@
+home
+house
+work
+office
+shed
+garage
+kitchen
+bathroom
+bedroom
+lounge
+loungeroom
+lounge room
+backyard
+back yard
+front yard
+garden
+paddock
+back paddock
+farm
+shop
+shops
+supermarket
+pub
+cafe
+restaurant
+school
+uni
+university
+hospital
+clinic
+airport
+station
+train station
+bus stop
+gym
+library
+church
+beach
+park
+carpark
+car park
+driveway
+street
+road
+highway
+bridge
+dam
+creek
+river
+mountain
+mountains
+coast
+city
+town
+suburb
+country
+australia
+victoria
+queensland
+tasmania
+canberra
+sydney
+melbourne
+brisbane
+perth
+adelaide
+hobart
+darwin
+newcastle
+wollongong
+geelong
+townsville
+cairns
+toowoomba
+ballarat
+bendigo
+launceston
+gold coast
+sunshine coast
+new zealand
+america
+usa
+united states
+canada
+england
+scotland
+wales
+ireland
+france
+germany
+spain
+italy
+japan
+china
+india
+indonesia
+singapore
+thailand
+london
+paris
+berlin
+tokyo
+new york

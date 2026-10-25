@@ -1,0 +1,64 @@
+-module(track_chat_tests).
+
+%% What counts as ownership talk, and what must be left for the model.
+
+-include_lib("eunit/include/eunit.hrl").
+
+p(T) -> track_chat:parse(T).
+
+assignments_test() ->
+    ?assertEqual({own, <<"Graviton">>, <<"Athene">>}, p(<<"Graviton belongs to Athene">>)),
+    ?assertEqual({own, <<"Graviton">>, <<"Athene">>}, p(<<"Graviton belongs to Athene.">>)),
+    ?assertEqual({own, <<"nbn">>, <<"house">>}, p(<<"the nbn belongs to the house">>)),
+    ?assertEqual({own, <<"7a:49:f6:07:fe:1b">>, <<"Athene">>},
+                 p(<<"7a:49:f6:07:fe:1b is owned by Athene">>)),
+    ?assertEqual({own, <<"Graviton">>, <<"Athene">>}, p(<<"Athene owns Graviton">>)),
+    ?assertEqual({own, <<"phones">>, <<"Wade">>}, p(<<"phones belong to Wade">>)).
+
+disown_test() ->
+    ?assertEqual({disown, <<"nbn">>}, p(<<"nbn belongs to nobody">>)),
+    ?assertEqual({disown, <<"nbn">>}, p(<<"nbn is owned by no one">>)).
+
+questions_are_not_assignments_test() ->
+    ?assertEqual({who_owns, <<"graviton">>}, p(<<"who owns graviton?">>)),
+    ?assertEqual({who_owns, <<"graviton">>}, p(<<"Who does graviton belong to?">>)),
+    ?assertEqual(none, p(<<"who's home?">>)),
+    ?assertEqual(none, p(<<"what is a person?">>)).
+
+new_subject_test() ->
+    ?assertEqual({new_subject, <<"Athene">>, person}, p(<<"Athene is a person">>)),
+    ?assertEqual({new_subject, <<"car">>, vehicle}, p(<<"the car is a vehicle">>)),
+    ?assertEqual({new_subject, <<"Ute">>, vehicle}, p(<<"Ute is a car">>)),
+    ?assertEqual({new_subject, <<"house">>, place}, p(<<"the house is a place">>)),
+    ?assertEqual({new_subject, <<"Rex">>, pet}, p(<<"Rex is a pet">>)),
+    ?assertEqual(none, p(<<"he is a person">>)),
+    ?assertNotMatch({new_subject, _, _}, p(<<"Graviton is a laptop">>)).
+
+other_commands_test() ->
+    ?assertEqual(owners, p(<<"/owners">>)),
+    ?assertEqual(owners, p(<<"/owners@inkybot">>)),
+    ?assertEqual({remove_subject, <<"Athene">>}, p(<<"remove owner Athene">>)).
+
+ordinary_chat_test() ->
+    ?assertEqual(none, p(<<"hi">>)),
+    ?assertEqual(none, p(<<"what's the weather like">>)),
+    ?assertEqual(none, p(<<"execute command uname -a">>)).
+
+mine_test() ->
+    ?assertEqual({mine, <<"Graviton">>, undefined}, p(<<"Graviton is mine">>)),
+    ?assertEqual({mine, <<"Graviton">>, undefined}, p(<<"Graviton belongs to me">>)),
+    ?assertEqual({mine, <<"Graviton">>, undefined}, p(<<"I own Graviton">>)),
+    ?assertEqual({mine, <<"Graviton">>, laptop}, p(<<"Graviton is my laptop">>)),
+    ?assertEqual({mine, <<"S24">>, phone}, p(<<"the S24 is my mobile">>)).
+
+i_am_test() ->
+    ?assertEqual({i_am, <<"Wade">>}, p(<<"I am Wade">>)),
+    ?assertEqual({i_am, <<"Wade">>}, p(<<"I'm Wade">>)).
+
+device_kind_test() ->
+    ?assertEqual({device_kind, <<"Graviton">>, laptop}, p(<<"Graviton is a laptop">>)),
+    ?assertEqual({device_kind, <<"nbn">>, router}, p(<<"the nbn is a modem">>)),
+    ?assertEqual({device_kind, <<"3c:31:74:01:ba:87">>, tv}, p(<<"3c:31:74:01:ba:87 is a TV">>)),
+    ?assertEqual({unknown_kind, <<"Graviton">>, <<"toaster">>}, p(<<"Graviton is a toaster">>)),
+    %% Subject kinds still win.
+    ?assertEqual({new_subject, <<"Ute">>, vehicle}, p(<<"Ute is a car">>)).

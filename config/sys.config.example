@@ -7,11 +7,51 @@
 	{api_key, <<"keyhere">>} ,
 	{city, <<"Brisbane">>} ] },
  {inky, [{name, "your_bot_name"}, {token, "your_bot_token"},
+	 %% Where the file tools (read_file, write_file, execute_file) may go.
+	 %% "~" is the bot user's home. These are the defaults. Secrets
+	 %% (sys.config, bot.config*, vm.args, .erlang.cookie, .ssh) are always
+	 %% refused, and symlinks out of a root are caught.
+	 %% {files, [{read,    ["~/inky", "~/inky-work"]},
+	 %%          {write,   ["~/inky", "~/inky-work"]},
+	 %%          {execute, ["~/inky-work"]}]},
 
 	 %% Background sensors. Omit `sensors` entirely to auto-discover every
 	 %% module with -behaviour(inky_sensor); list them explicitly to run
 	 %% only some (e.g. to disable one on a particular host).
 	 %% {sensors, [host_sensor]},
+
+	 %% Samsung washer/dryer via SmartThings (samsung_sensor, samsung_controller).
+	 %% Left out, the appliances sensor reports "not set up". Two ways to
+	 %% authenticate; `interval` (status poll, ms) applies to either.
+	 %%
+	 %% OAuth (recommended, survives): the access token is refreshed
+	 %% automatically and the rotating refresh token is saved to
+	 %% data/smartthings.oauth (kept across deploys). Set it up once:
+	 %%   1. Install the SmartThings CLI and run `smartthings apps:create`,
+	 %%      choosing an "OAuth-In" app with scopes r:devices:* x:devices:*
+	 %%      and a redirect URI of http://localhost:8098/callback. It prints
+	 %%      a client_id and client_secret.
+	 %%   2. Open (one line) in a browser, approve, and copy the ?code= it
+	 %%      redirects to:
+	 %%        https://api.smartthings.com/oauth/authorize?client_id=CID
+	 %%          &response_type=code&scope=r:devices:*+x:devices:*
+	 %%          &redirect_uri=http://localhost:8098/callback
+	 %%   3. Exchange the code once for a refresh token:
+	 %%        curl -u CID:CSECRET -d grant_type=authorization_code \
+	 %%          -d code=CODE -d redirect_uri=http://localhost:8098/callback \
+	 %%          https://auth-global.api.smartthings.com/oauth/token
+	 %%      Put its refresh_token below; it is only ever used once, then the
+	 %%      rotated one in data/smartthings.oauth takes over.
+	 %% {smartthings, [{client_id, <<"...">>},
+	 %%                {client_secret, <<"...">>},
+	 %%                {refresh_token, <<"...">>},
+	 %%                {interval, 60000}]},
+	 %%
+	 %% Personal access token (simpler, but expires in 24h): from
+	 %% https://account.smartthings.com/tokens with the Devices list/read/
+	 %% execute scopes. Fine for a quick try; use OAuth to leave it running.
+	 %% {smartthings, [{token, <<"your-smartthings-token">>},
+	 %%                {interval, 60000}]},
 
 	 %% All host_sensor keys are optional; these are the defaults, except
 	 %% load_alert which defaults to 2.0 x the machine's logical cores.
@@ -26,6 +66,112 @@
 	 {beam_sensor, [{interval, 30000},
 			{watch, [inky, ollama_worker, message_user]},
 			{mailbox_alert, 100},
-			{table_alert_pct, 80}]}
+			{table_alert_pct, 80}]},
+
+	 %% Where extracted facts are persisted. Relative paths resolve against
+	 %% the release's working directory -- do NOT point this into priv/,
+	 %% which is read-only in a prod release and gets replaced wholesale on
+	 %% upgrade. The directory is created if it does not exist.
+	 {fact_store, [{file, "data/facts.dets"}]},
+
+	 %% Fact extraction. All keys optional; these are the defaults.
+	 %%
+	 %% min_confidence is the score below which an extracted fact is thrown
+	 %% away rather than stored. Drop it to 0 to keep everything, which is
+	 %% what you want while tuning priv/dict/*.txt -- the "slots filled"
+	 %% line from the facts sensor shows how the rules are doing.
+	 %%
+	 %% llm_enrich sends facts that still have empty slots to Ollama for a
+	 %% second pass. Off by default: the rule pass is deterministic and
+	 %% quotes the sentence verbatim, whereas the model will occasionally
+	 %% invent a detail. Enriched facts are stored with source=merged so
+	 %% the two stay tellable apart. This talks to Ollama directly rather
+	 %% than through ollama_worker, so it never queues behind live chat.
+	 {fact_extractor, [{min_confidence, 20},
+			   {max_text_bytes, 8192},
+			   {llm_enrich, false},
+			   {llm_override, false},
+			   {llm_model, <<"qwen2.5:7b">>},
+			   {llm_url, <<"http://localhost:11434/api/chat">>},
+			   {llm_timeout, 60000},
+			   {llm_queue_max, 50}]},
+
+	 %% The sensor that watches the above. stall_observed is how many
+	 %% messages may be observed between polls with zero facts produced
+	 %% before it complains.
+	 {fact_sensor, [{interval, 300000},
+			{stall_observed, 5},
+			{queue_alert, 25},
+			{size_alert_mb, 1536}]},
+
+	 %% Device tracking -- see tracking-plan.md. Omit `track' entirely and
+	 %% tracking still starts: it sweeps the local subnet and tracks every
+	 %% device it finds (see `discover'). Configure devices below only to
+	 %% give them an owner and a name.
+	 %%
+	 %% Storage is Mnesia under data/mnesia/<node name>, one directory per
+	 %% node because a schema belongs to the node that made it: `rebar3
+	 %% shell' (nonode@nohost) and the release (inky@host) get separate
+	 %% databases. To share one, run the shell with the release's node
+	 %% name (rebar3 shell --sname inky), or set {mnesia, [{dir, ...}]}.
+	 %%
+	 %% Config is the source of truth for subjects, devices and places:
+	 %% they are rewritten from here on every boot (or track_store:reseed/0).
+	 %% Removing a device hides it but keeps its history.
+	 {track, [
+	   %% Owners of devices: kind is person | pet | vehicle | place (the
+	   %% house). Only `admin => true' subjects may see every device;
+	   %% others only their own. Owners can also be added, and devices
+	   %% assigned, over Telegram ("Athene is a person", "graviton belongs
+	   %% to Athene", /owners) -- those are kept in Mnesia, survive a
+	   %% reseed, and a chat assignment beats a device's `subject' here.
+	   {subjects, [#{id => wade, kind => person, name => <<"Wade">>,
+			 telegram => <<"wmealing">>, admin => true},
+		       #{id => dog, kind => pet, name => <<"the dog">>}]},
+
+	   %% Optional. Each identifier may belong to one device only. Types:
+	   %% {mac, _} {ip, _} {ble, _} {owntracks, User, Dev} {ha, EntityId}.
+	   %% presence => sighting for intermittent tags (Tiles): seeing one
+	   %% means home, not seeing it means nothing.
+	   %%
+	   %% Listing a MAC that was already discovered *claims* it: the
+	   %% configured device takes it over on the next boot or
+	   %% track_store:reseed(). Find MACs with track:where() in the shell.
+	   {devices, [#{id => wade_phone, subject => wade, kind => phone,
+			name => <<"phone">>, notify => [arrive, leave],
+			ids => [{mac, <<"aa:bb:cc:dd:ee:ff">>}, {ip, <<"192.168.1.20">>}]},
+		      #{id => dog_tag, subject => dog, kind => tile,
+			name => <<"collar Tile">>, presence => sighting,
+			ids => [{ble, <<"tile:xxxxxxxx">>}]}]},
+
+	   %% `home' is the zone GPS is checked against.
+	   {zones, [#{id => home, lat => -27.47, lon => 153.02, radius_m => 150}]},
+	   %% ESPresense room id => display name.
+	   {rooms, #{<<"lounge">> => <<"Lounge">>, <<"kitchen">> => <<"Kitchen">>}},
+
+	   %% Sweep + ping + ARP scan. On by default; {lan, false} disables.
+	   %% subnets: auto (every local IPv4 subnet of /22 or smaller), none
+	   %% (only ping configured IPs), or ["192.168.1.0/24", ...].
+	   {lan, [{interval, 60000}, {subnets, auto}]},
+
+	   %% Which sources may create devices for identifiers nobody
+	   %% configured. Off for BLE (T2) by default: phones rotate BLE
+	   %% addresses, and each rotation would become a new device.
+	   %% {discover, false} turns discovery off. Forget a discovered device
+	   %% with track:forget(Id).
+	   {discover, [{sources, [lan, erl]}, {max_devices, 500}]},
+	   %% Erlang-message input (track_inbox); always on.
+	   {erl, [{pg_group, track_inputs}]},
+
+	   %% All optional; these are the defaults. Re-read on every inference,
+	   %% so application:set_env/3 retunes a running system.
+	   {timing, [{room_ttl_s, 30}, {room_margin_m, 1.0}, {room_confirm, 2},
+		     {away_grace_s, 600}, {unknown_after_s, 3600},
+		     {sighting_ttl_s, 900}, {gps_max_acc_m, 250}]},
+
+	   %% History is kept forever. raw_log_mb caps the raw observation log
+	   %% (data/track_raw.LOG, a disk_log wrap log of 10 files).
+	   {retention, [{raw_log_mb, 100}, {stay_size_alert_mb, 1536}]}
+	 ]}
 	]}
 ].

@@ -22,3 +22,8 @@ config/sys.config
 config/bot.config 
 
 
+
+# Fact store (fact_store default path, relative to the run directory)
+data/
+priv/version
+samsung-token.txt
