@@ -1,0 +1,63 @@
+-module(help).
+
+%% The text behind "/help": what the user can ask for and what inky can do.
+%% Built from the live registries (sensors, tools, controllers) so a new
+%% module shows up here the moment it is added -- nothing to keep in sync.
+%% Answered in inky.erl before the model, like /version.
+
+-export([text/0]).
+
+text() ->
+    unicode:characters_to_binary(
+      ["I take plain-language questions and commands -- just say what you want. "
+       "Some of what I know:\n",
+       section("Ask me about", ask_lines()),
+       section("I can do this (I may ask you to confirm first)", controller_lines()),
+       section("Commands", command_lines()),
+       "\nI'll also message you on my own when something changes -- e.g. when "
+       "a laundry cycle starts or finishes, or a disk fills up."]).
+
+section(_Title, []) -> [];
+section(Title, Lines) ->
+    ["\n", Title, ":\n", [["  \x{2022} ", L, "\n"] || L <- Lines]].
+
+%% Sensors (polled, cached) plus the read-only tools, minus read_sensor
+%% itself, which is just the front end to the sensors already listed.
+ask_lines() ->
+    Sensors = [sensor_line(M) || M <- safe(fun inky_sensor_sup:sensors/0)],
+    Tools = [tool_line(M) || M <- safe(fun inky_tools:all/0), M =/= sensor_tool],
+    Sensors ++ Tools.
+
+controller_lines() ->
+    [controller_line(M) || M <- safe(fun inky_controllers:all/0)].
+
+command_lines() ->
+    [<<"/version -- the build I'm running">>,
+     <<"/reload -- re-read configuration">>,
+     <<"/owners -- who owns which device">>,
+     <<"\"where is X\", \"X belongs to Y\", \"I am <name>\" -- device ownership">>,
+     <<"/help -- this message">>].
+
+%% Sensors carry name/0 + description/0 directly.
+sensor_line(M) ->
+    try unicode:characters_to_binary([M:name(), " -- ", M:description()])
+    catch _:_ -> atom_to_binary(M) end.
+
+%% Tools keep their description inside the function schema, not a callback.
+tool_line(M) ->
+    try
+        Fn = maps:get(<<"function">>, M:schema(), #{}),
+        Name = maps:get(<<"name">>, Fn, atom_to_binary(M)),
+        Desc = maps:get(<<"description">>, Fn, <<>>),
+        unicode:characters_to_binary([Name, " -- ", Desc])
+    catch _:_ -> atom_to_binary(M) end.
+
+controller_line(M) ->
+    try
+        Acts = [maps:get(name, A) || A <- M:actions()],
+        unicode:characters_to_binary([M:name(), " -- ", M:description(),
+                                      " (", lists:join(", ", Acts), ")"])
+    catch _:_ -> atom_to_binary(M) end.
+
+safe(F) ->
+    try F() catch _:_ -> [] end.

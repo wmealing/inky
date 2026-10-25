@@ -179,12 +179,15 @@ handle_info({pe4kin_update, _, Update}, State) ->
                   text => Text,
                   said_at => maps:get(<<"date">>, Message,
                                       erlang:system_time(second))}),
-            case {is_version_command(Text), is_reload_command(Text)} of
-                {true, _} ->
+            case {is_help_command(Text), is_version_command(Text), is_reload_command(Text)} of
+                {true, _, _} ->
+                    {ok, _} = pe4kin:send_message(State#inky_state.bot_name,
+                        #{chat_id => ChatId, text => help:text()});
+                {_, true, _} ->
                     {ok, _} = pe4kin:send_message(State#inky_state.bot_name,
                         #{chat_id => ChatId,
                           text => iolist_to_binary(["Version: ", inky_version:get()])});
-                {_, true} ->
+                {_, _, true} ->
                     ReplyText = case reload:run() of
                         {ok, Msg} -> Msg;
                         {error, Msg} -> Msg
@@ -266,6 +269,13 @@ code_change(_OldVsn, State, _Extra) ->
 is_version_command(Text) ->
     re:run(string:trim(Text),
            "^(/version(@\\S+)?|version\\??|(what|which) version( are you( running)?| is (this|running))?\\??)$",
+           [caseless, unicode]) =/= nomatch.
+
+%% "/help", "help", Telegram's "/start", or "what can you do?" -- the menu,
+%% answered here rather than by the model (which would make one up).
+is_help_command(Text) ->
+    re:run(string:trim(Text),
+           "^(/?help|/start|/commands|what can (you|i) do)(@\\S+)?\\??$",
            [caseless, unicode]) =/= nomatch.
 
 is_reload_command(Text) ->
