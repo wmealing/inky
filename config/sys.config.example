@@ -32,14 +32,16 @@
 	 %%      and a redirect URI of http://localhost:8098/callback. It prints
 	 %%      a client_id and client_secret.
 	 %%   2. Open (one line) in a browser, approve, and copy the ?code= it
-	 %%      redirects to:
-	 %%        https://api.smartthings.com/oauth/authorize?client_id=CID
+	 %%      redirects to. NB: the documented api.smartthings.com host 403s
+	 %%      for OAuth-In apps; use the oauthin-regional host (as the CLI
+	 %%      does) for both authorize and token:
+	 %%        https://oauthin-regional.api.smartthings.com/oauth/authorize?client_id=CID
 	 %%          &response_type=code&scope=r:devices:*+x:devices:*
 	 %%          &redirect_uri=http://localhost:8098/callback
 	 %%   3. Exchange the code once for a refresh token:
 	 %%        curl -u CID:CSECRET -d grant_type=authorization_code \
 	 %%          -d code=CODE -d redirect_uri=http://localhost:8098/callback \
-	 %%          https://auth-global.api.smartthings.com/oauth/token
+	 %%          https://oauthin-regional.api.smartthings.com/oauth/token
 	 %%      Put its refresh_token below; it is only ever used once, then the
 	 %%      rotated one in data/smartthings.oauth takes over.
 	 %% {smartthings, [{client_id, <<"...">>},

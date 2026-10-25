@@ -27,3 +27,4 @@ config/bot.config
 data/
 priv/version
 samsung-token.txt
+foo.md

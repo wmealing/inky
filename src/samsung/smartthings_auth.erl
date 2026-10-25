@@ -27,7 +27,10 @@
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 -export([parse_token_response/1, basic_auth/2]).
 
--define(TOKEN_URL, "https://auth-global.api.smartthings.com/oauth/token").
+%% The documented api.smartthings.com host 403s for OAuth-In apps (a
+%% load-balancer quirk); the CLI and the authorize flow use the regional
+%% host, and the token exchange / refresh work there too.
+-define(TOKEN_URL, "https://oauthin-regional.api.smartthings.com/oauth/token").
 -define(HTTP_OPTS, [{connect_timeout, 5000}, {recv_timeout, 8000}, {pool, false}, with_body]).
 %% Refresh this many seconds before the access token actually expires, so a
 %% call never races the expiry.
