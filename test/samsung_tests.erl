@@ -47,10 +47,24 @@ finished_test_() ->
      ?_assertNot(samsung_sensor:finished(<<"run">>, <<"pause">>, false)),
      ?_assertNot(samsung_sensor:finished(undefined, <<"stop">>, false))].
 
+started_test_() ->
+    [?_assert(samsung_sensor:started(<<"stop">>, <<"run">>, false)),
+     ?_assert(samsung_sensor:started(<<"pause">>, <<"run">>, false)),
+     %% Stays started until it stops; and a machine already running when inky
+     %% first sees it (no prior sample) isn't announced.
+     ?_assert(samsung_sensor:started(<<"run">>, <<"run">>, true)),
+     ?_assertNot(samsung_sensor:started(undefined, <<"run">>, false)),
+     ?_assertNot(samsung_sensor:started(<<"run">>, <<"stop">>, true))].
+
 alerts_test() ->
-    R = #{devices => [#{id => <<"d1">>, label => <<"Dryer">>, finished => true},
-                      #{id => <<"w1">>, label => <<"Washer">>, finished => false}]},
-    ?assertEqual([{{finished, <<"d1">>}, <<"Dryer has finished.">>}], samsung_sensor:alerts(R, x)),
+    R = #{devices => [#{id => <<"d1">>, label => <<"Dryer">>,
+                        started => false, finished => true},
+                      #{id => <<"w1">>, label => <<"Washer">>,
+                        started => true, finished => false}]},
+    ?assertEqual([{{started, <<"w1">>}, <<"Washer has started.">>},
+                  {{finished, <<"d1">>}, <<"Dryer has finished.">>}],
+                 samsung_sensor:alerts(R, x)),
+    ?assertEqual(silent, samsung_sensor:resolved({started, <<"w1">>})),
     ?assertEqual(silent, samsung_sensor:resolved({finished, <<"d1">>})).
 
 device_line_test_() ->

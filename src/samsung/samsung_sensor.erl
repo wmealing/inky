@@ -3,7 +3,7 @@
 %% Samsung washers and dryers on the SmartThings account: whether each is
 %% running, what phase it is in, when it will be done, and whether remote
 %% control is on (Samsung refuses remote starts without it). Says so in the
-%% chat when a cycle finishes.
+%% chat when a cycle starts and when it finishes.
 %%
 %% Without a token it still runs, reporting that it isn't configured, so a
 %% host without SmartThings doesn't crash-loop the sensor.
@@ -13,7 +13,7 @@
 -export([name/0, description/0, interval/0, init/0, read/1, format/1,
          read_timeout/0, keywords/0, alerts/2, resolved/1]).
 -ifdef(TEST).
--export([finished/3, device_line/2]).
+-export([finished/3, started/3, device_line/2]).
 -endif.
 
 %% The device list barely changes, so it's fetched again only this often.
@@ -36,7 +36,8 @@ keywords() ->
      <<"samsung">>, <<"clothes">>].
 
 init() ->
-    {ok, #{devices => [], listed_at => undefined, last => #{}, finished => #{}}}.
+    {ok, #{devices => [], listed_at => undefined, last => #{},
+           finished => #{}, started => #{}}}.
 
 read(State) ->
     case smartthings:configured() of
@@ -68,11 +69,16 @@ devices(#{listed_at := At, devices := Ds} = State) ->
             end
     end.
 
-observe({#{id := Id} = D, {ok, Status}}, #{last := Last, finished := Fin} = State) ->
+observe({#{id := Id} = D, {ok, Status}},
+        #{last := Last, finished := Fin, started := Run} = State) ->
+    Prev = maps:get(Id, Last, undefined),
     Machine = maps:get(machine_state, Status, undefined),
-    Done = finished(maps:get(Id, Last, undefined), Machine, maps:get(Id, Fin, false)),
-    {D#{status => Status, finished => Done},
-     State#{last => Last#{Id => Machine}, finished => Fin#{Id => Done}}};
+    Done = finished(Prev, Machine, maps:get(Id, Fin, false)),
+    Begun = started(Prev, Machine, maps:get(Id, Run, false)),
+    {D#{status => Status, finished => Done, started => Begun},
+     State#{last => Last#{Id => Machine},
+            finished => Fin#{Id => Done},
+            started => Run#{Id => Begun}}};
 observe({D, {error, Reason}}, State) ->
     {D#{error => Reason}, State}.
 
@@ -84,12 +90,25 @@ finished(<<"run">>, <<"stop">>, _) -> true;
 finished(_, <<"run">>, _) -> false;
 finished(_, _, Was) -> Was.
 
+%% The mirror of finished/3: it was not running at the last poll and is now.
+%% Like finished it stays true for the rest of the run, so the alert fires
+%% once; and a machine found already running when inky starts (no prior
+%% sample, Prev = undefined) isn't announced, falling through to Was = false.
+started(<<"stop">>, <<"run">>, _) -> true;
+started(<<"pause">>, <<"run">>, _) -> true;
+started(_, <<"run">>, Was) -> Was;
+started(_, _, _) -> false.
+
 alerts(#{devices := Devices}, _State) ->
+    [{{started, Id}, <<Label/binary, " has started.">>}
+     || #{id := Id, label := Label, started := true} <- Devices]
+    ++
     [{{finished, Id}, <<Label/binary, " has finished.">>}
      || #{id := Id, label := Label, finished := true} <- Devices];
 alerts(_, _State) ->
     [].
 
+resolved({started, _}) -> silent;
 resolved({finished, _}) -> silent.
 
 %%--------------------------------------------------------------------
