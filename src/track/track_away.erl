@@ -144,6 +144,7 @@ act(probe, #track_device{id = Id} = Dev, Cfg, S) ->
 act({back, GoneS}, Dev, _Cfg, S) ->
     message_user:send([who(Dev), " is back: ", name(Dev), " returned after ",
                        inky_fmt:duration(GoneS), "."]),
+    speech:announce(presence, [who(Dev), " is home."]),
     S.
 
 probe_done(Ref, Result, S) ->
@@ -164,7 +165,8 @@ probe_done(Ref, Result, S) ->
                     message_user:send([who(Dev), " has left: ", name(Dev),
                                        " hasn't been seen for ",
                                        inky_fmt:duration(maps:get(after_s, Cfg)),
-                                       " and didn't answer a minute of pings."]);
+                                       " and didn't answer a minute of pings."]),
+                    speech:announce(presence, [who(Dev), " has left."]);
                 _ ->
                     ok
             end,

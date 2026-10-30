@@ -75,7 +75,8 @@ purely for people:
   `read_file_tool`, `weather_tool`, `sensor_tool`.
 - `src/controllers/`: things that change the world (`inky_controller`):
   `inky_controllers`, `execute_tool`, `write_file_tool`.
-- `src/track/`, `src/fact/`, `src/samsung/`, `src/sony/`, `src/reminder/`: whole features. Each keeps its own
+- `src/track/`, `src/fact/`, `src/samsung/`, `src/sony/`, `src/cast/`, `src/speech/`,
+  `src/reminder/`: whole features. Each keeps its own
   sensor and tool/controller (`track_sensor`, `fact_tool`, `samsung_sensor`,
   `samsung_controller`, ...) with it rather than in the folders above.
 - `include/`: all `.hrl` files.
@@ -116,7 +117,7 @@ photos, `my_chat_member`); a failure handling one is logged, never a crash, beca
 the updates behind it are already in inky's mailbox. `validate:for/1` checks the
 username against the `allowed_users` setting. Then `inky:route/3` offers the message
 to an ordered list of handlers (`routes/0`: fixed commands, reminders, the device list,
-`/tv`, `track_chat`, "run X"), each `fun(Text, #{chat, user}) -> {reply, T} | {reply_pre, T} | pass`; the first that answers
+`/tv`, `/hub`, `track_chat`, "run X"), each `fun(Text, #{chat, user}) -> {reply, T} | {reply_pre, T} | pass`; the first that answers
 wins, and `ollama_worker:ask/2` gets the rest. **Add a command by adding a handler to
 `routes/0`.**
 
@@ -211,6 +212,35 @@ With no address set, `bravia:find/0` asks every device the tracker sees online
 whether it is a BRAVIA and offers the exact `{mac, ...}` line; it never sends the key
 to them (`call_at/6` takes the key explicitly; only the configured TV gets it). Waking
 from standby also needs Remote start on (Settings > Network).
+
+**Google Cast / Nest Hub** (`src/cast/`): `cast` is a from-scratch Cast v2 client: TLS
+to port 8009 (self-signed, unverified), 4-byte-length-prefixed protobuf `CastMessage`s
+(`encode/1`/`decode/1`, pure) carrying JSON. No account or pairing. Each call connects,
+CONNECTs to `receiver-0`, makes one request, waits for the reply with its `requestId`
+(answering PINGs), and closes; media keeps playing after. `status/1` (volume, the app in
+front; Backdrop = the idle photo frame), `media/1`, `set_volume/2`, `set_mute/2`, `stop/1`,
+`stop_session/2` (only if still in front), `load/4` (Default Media Receiver plays a URL),
+`info/1` (HTTP :8008 eureka_info: name, firmware), `find/0`. `cast_sensor` ("display") and
+`/hub` (`cast_command`) sit on it; settings `{google_cast, [{mac | host, ...}]}`.
+Assistant features (questions, routines, broadcasts, timers, Google Home devices) are
+cloud-only and not reachable.
+
+**Speech** (`src/speech/speech.erl`, a gen_server under `inky_sup`): text to WAV with a local
+engine (piper if `piper_model`, else espeak-ng, flite, macOS say), the text always via a
+file, never a command line (piper's stdin goes through `sh -c` with positional params).
+Clips live in `data/speech` (hash-named, cached, newest 50 kept) and are served by an
+inets httpd on `port` (8099; Fedora's workstation zone allows 1025-65535) whose
+document_root is that folder only. `say/1` loads the clip on the Hub and, after its WAV
+length, stops that session so the Hub goes back to its photo frame. `announce(Kind, Text)`
+is called by reminder_server (`reminder`), sensor alerts (`alert`) and track_away
+(`presence`); it speaks only if Kind is in `announce` (default reminder, alert), outside
+`quiet_hours` (22-7), and not over another app unless `interrupt`. It never fails the
+caller: the Telegram message is the record. inets is in inky.app.src, so the release
+needs `make deploy-full` once.
+
+`track:address(Section)` (host, or the tracker's IP for `mac`) and
+`track:probe_online(Fun, Ms)` (ask every device at home, in parallel) are shared by the
+TV and the Hub.
 
 **Samsung appliances (SmartThings)** (`src/samsung/`): the washer/dryer, read as a
 sensor and driven as a controller, all through the SmartThings cloud REST API.

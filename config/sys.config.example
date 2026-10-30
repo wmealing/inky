@@ -15,6 +15,14 @@
 	 %% the TV: Settings > Network > Home network > IP control > Pre-Shared Key,
 	 %% with Authentication set to "Normal and Pre-Shared Key".
 	 %% {bravia, [{mac, "48:5f:99:88:1c:7f"}, {psk, "your-key"}]},
+	 %% A Google Cast display/speaker, e.g. a Nest Hub (cast_sensor, /hub).
+	 %% {google_cast, [{mac, "3c:31:74:01:ba:87"}]},
+	 %% Speaking on it (speech): a local engine (piper if piper_model is set,
+	 %% else espeak-ng or flite), clips served on `port' for the Hub to fetch.
+	 %% announce: which messages are also spoken (reminder, alert, presence).
+	 %% {speech, [{announce, [reminder, alert]}, {quiet_hours, {22, 7}},
+	 %%           {interrupt, false}, {port, 8099},
+	 %%           {piper_model, "/home/bot/.local/share/piper/en_GB-alan-medium.onnx"}]},
 	 %% The model inky talks to (these are the defaults).
 	 {ollama, [{url, "http://localhost:11434/api/chat"}, {model, "qwen2.5:7b"}]},
 	 %% Where the file tools (read_file, write_file, execute_file) may go.

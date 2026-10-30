@@ -13,6 +13,7 @@
 
 -include("track.hrl").
 
+-export([address/1, probe_online/2]).
 -export([observe/2, observe/3, where/0, forget/1, last_seen/1, label/1, private_mac/1,
          cfg/1, cfg/2, timing/0, data_dir/0, discovery/0,
          norm_ident/1, validate_ident/1, validate_obs/1,
@@ -225,4 +226,58 @@ subject_status(DevPs) ->
         Away =/= [] -> {away, Away, LastSeen};
         LastSeen =/= undefined -> {unknown, [], LastSeen};
         true -> {unseen, [], undefined}
+    end.
+
+%% A LAN device's address from its settings section: {host, "192.168.1.x"},
+%% or {mac, "aa:bb:..."} for the IP the tracker last saw it at (so a new
+%% DHCP lease doesn't break it). undefined if neither is set or known.
+%%   track:address(bravia), track:address(google_cast)
+-spec address(atom()) -> binary() | undefined.
+address(Section) ->
+    case {setting(Section, host), setting(Section, mac)} of
+        {undefined, undefined} -> undefined;
+        {undefined, Mac} -> ip_of_mac(string:lowercase(Mac));
+        {Host, _} -> Host
+    end.
+
+ip_of_mac(Mac) ->
+    try track_store:device({mac, Mac}) of
+        #track_device{meta = Meta} -> maps:get(ip, Meta, undefined);
+        _ -> undefined
+    catch _:_ -> undefined
+    end.
+
+setting(Section, Key) ->
+    case inky_env:get([Section, Key], undefined) of
+        V when V =:= undefined; V =:= ""; V =:= <<>> -> undefined;
+        V -> unicode:characters_to_binary(V)
+    end.
+
+%% Ask every device seen at home right now something, in parallel, within
+%% TimeoutMs overall: Probe(Mac, Ip) returns {ok, Found} or anything else.
+%% For finding a kind of device to set up (a TV, a Nest Hub). [Found].
+-spec probe_online(fun((binary(), binary()) -> {ok, term()} | term()), timeout()) -> [term()].
+probe_online(Probe, TimeoutMs) ->
+    Online = try [{M, Ip} || #track_device{id = {mac, M}, meta = #{ip := Ip}} = D <- track_store:devices(),
+                              case track_store:presence(D#track_device.id) of
+                                  #track_presence{macro = home} -> true;
+                                  _ -> false
+                              end]
+             catch _:_ -> []
+             end,
+    Self = self(),
+    Tag = make_ref(),
+    Pids = [spawn(fun() -> Self ! {Tag, try Probe(Mac, Ip) catch _:_ -> failed end} end)
+            || {Mac, Ip} <- Online],
+    Found = collect(Tag, length(Pids), erlang:monotonic_time(millisecond) + TimeoutMs, []),
+    [exit(P, kill) || P <- Pids],
+    Found.
+
+collect(_Tag, 0, _Deadline, Acc) -> lists:reverse(Acc);
+collect(Tag, N, Deadline, Acc) ->
+    receive
+        {Tag, {ok, Found}} -> collect(Tag, N - 1, Deadline, [Found | Acc]);
+        {Tag, _} -> collect(Tag, N - 1, Deadline, Acc)
+    after max(0, Deadline - erlang:monotonic_time(millisecond)) ->
+        lists:reverse(Acc)
     end.

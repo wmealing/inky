@@ -169,7 +169,8 @@ notify(SensorName, Message) ->
     case whereis(message_user) of
         undefined -> ok;
         _ -> message_user:send(Text)
-    end.
+    end,
+    speech:announce(alert, Message).
 
 rendered(#state{reading = undefined} = State) ->
     #{name => State#state.name,

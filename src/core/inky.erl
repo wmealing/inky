@@ -118,6 +118,7 @@ routes() ->
      fun reminder:handle/2,                                    %% "remind me to ..."
      fun device_tool:handle/2,                                 %% "list all devices"
      fun bravia_command:handle/2,                              %% /tv
+     fun cast_command:handle/2,                                %% /hub
      fun(T, #{user := U}) -> track_chat:handle(T, U) end,    %% "graviton belongs to athene"
      fun run_command/2].            %% "run date -u", so the model can't invent output
 

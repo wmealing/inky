@@ -15,8 +15,6 @@
 %%
 %% The parse_* functions are pure and unit-tested against the API's shapes.
 
--include("track.hrl").
-
 -export([configured/0, has_key/0, call/3, call/4, find/0]).
 -export([power/0, volume/0, playing/0, inputs/0, all_inputs/0, model/0, apps/0]).
 %% Controls: all need the key (auth level `generic').
@@ -146,40 +144,15 @@ call(Service, Method, Params, Version) ->
 %% Returns [#{mac, ip, model}].
 -spec find() -> [map()].
 find() ->
-    Online = try [{M, Ip} || #track_device{id = {mac, M}, meta = #{ip := Ip}} = D <- track_store:devices(),
-                              case track_store:presence(D#track_device.id) of
-                                  #track_presence{macro = home} -> true;
-                                  _ -> false
-                              end]
-             catch _:_ -> []
-             end,
-    Self = self(),
-    Refs = [begin
-                {_, R} = spawn_monitor(fun() ->
-                                           %% Never with the key: these are
-                                           %% other people's devices.
-                                           Self ! {?MODULE, self(), Mac, Ip,
-                                                   call_at(Ip, <<"system">>, <<"getInterfaceInformation">>,
-                                                           [], <<"1.0">>, undefined)}
-                                       end),
-                R
-            end || {Mac, Ip} <- Online],
-    Deadline = erlang:monotonic_time(millisecond) + 1500,
-    Found = collect(length(Refs), Deadline, []),
-    [erlang:demonitor(R, [flush]) || R <- Refs],
-    Found.
-
-collect(0, _Deadline, Acc) -> lists:reverse(Acc);
-collect(N, Deadline, Acc) ->
-    Left = max(0, Deadline - erlang:monotonic_time(millisecond)),
-    receive
-        {?MODULE, _Pid, Mac, Ip, {ok, [#{<<"productCategory">> := <<"tv">>, <<"modelName">> := Model} | _]}} ->
-            collect(N - 1, Deadline, [#{mac => Mac, ip => Ip, model => Model} | Acc]);
-        {?MODULE, _Pid, _Mac, _Ip, _NotATv} ->
-            collect(N - 1, Deadline, Acc)
-    after Left ->
-        lists:reverse(Acc)
-    end.
+    track:probe_online(
+      fun(Mac, Ip) ->
+              %% Never with the key: these are other people's devices.
+              case call_at(Ip, <<"system">>, <<"getInterfaceInformation">>, [], <<"1.0">>, undefined) of
+                  {ok, [#{<<"productCategory">> := <<"tv">>, <<"modelName">> := Model} | _]} ->
+                      {ok, #{mac => Mac, ip => Ip, model => Model}};
+                  _ -> no
+              end
+      end, 1500).
 
 %% Key: the PSK to send, or undefined. Only ever the configured TV's address
 %% gets it.
@@ -279,21 +252,8 @@ host() ->
 psk() ->
     setting(psk).
 
-%% The TV's address: the configured host, or the IP the tracker last saw for
-%% the configured MAC (so a new DHCP lease doesn't break it).
 address() ->
-    case {setting(host), setting(mac)} of
-        {undefined, undefined} -> undefined;
-        {undefined, Mac} -> ip_for_mac(string:lowercase(Mac));
-        {Host, _} -> Host
-    end.
-
-ip_for_mac(Mac) ->
-    try track_store:device({mac, Mac}) of
-        #track_device{meta = Meta} -> maps:get(ip, Meta, undefined);
-        _ -> undefined
-    catch _:_ -> undefined
-    end.
+    track:address(bravia).
 
 setting(Key) ->
     case inky_env:get([bravia, Key], undefined) of

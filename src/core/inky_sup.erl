@@ -30,6 +30,7 @@ init(top) ->
     Children =
         [worker(message_user),       %% unprompted messages to the owner
          worker(ollama_worker),      %% the conversation with the model
+         worker(speech),             %% speaks on the Nest Hub (serves clips over HTTP)
          worker(reminder_server),    %% "remind me to ...": stores and sends them
          %% Owns the SmartThings token (OAuth refresh + rotating-token
          %% persistence); idle when not configured, no I/O at init.

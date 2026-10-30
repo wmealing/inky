@@ -93,6 +93,7 @@ terminate(_Reason, _S) ->
 send(#{id := Id, chat := Chat, what := What, due := Due}, Now) ->
     case inky_telegram:send(Chat, due_text(What, Due, Now)) of
         ok ->
+            speech:announce(reminder, <<"Reminder: ", What/binary>>),
             dets:delete(?TABLE, Id),
             dets:sync(?TABLE),
             true;
