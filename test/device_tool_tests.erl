@@ -1,0 +1,50 @@
+-module(device_tool_tests).
+
+-include_lib("eunit/include/eunit.hrl").
+
+-define(NOW, 1793400000).
+
+row(Name, Owner, Online, Seen) ->
+    #{name => Name, owner => Owner, ip => <<"192.168.1.9">>, mac => <<"aa:bb:cc:dd:ee:ff">>,
+      online => Online, seen => Seen}.
+
+table_test() ->
+    T = device_tool:table([row(<<"Old phone">>, <<"-">>, false, ?NOW - 3 * 86400),
+                           row(<<"Graviton">>, <<"Wade">>, true, ?NOW),
+                           row(<<"Ghost">>, <<"-">>, false, undefined),
+                           row(<<"Mac">>, <<"Wade">>, false, ?NOW - 600)], ?NOW),
+    [Summary, <<>>, Header | Lines] = binary:split(T, <<"\n">>, [global]),
+    ?assertEqual(<<"4 devices known, 1 online now.">>, Summary),
+    ?assertMatch(<<"Device ", _/binary>>, Header),
+    %% Online first, then most recently seen, never-seen last.
+    ?assertEqual([<<"Graviton">>, <<"Mac">>, <<"Old">>, <<"Ghost">>],
+                 [hd(binary:split(L, <<" ">>)) || L <- Lines]),
+    ?assertMatch({match, _}, re:run(hd(Lines), "online now$")),
+    ?assertMatch({match, _}, re:run(lists:last(Lines), "never$")),
+    %% Columns line up: every row puts the IP at the same offset.
+    Offsets = [element(1, binary:match(L, <<"192.168.1.9">>)) || L <- Lines],
+    ?assertEqual(1, length(lists:usort(Offsets))).
+
+empty_test() ->
+    ?assertEqual(<<"No devices are being tracked yet.">>, device_tool:table([], ?NOW)).
+
+matches_test_() ->
+    [?_assert(device_tool:matches(T)) || T <- [<<"list all devices">>, <<"list all devices narby">>,
+                                               <<"what devices are aonline ?">>,
+                                               <<"what's on the network">>, <<"anything connected?">>]].
+
+%% Answered directly, before the model.
+list_request_test_() ->
+    [?_assert(device_tool:is_list_request(T))
+     || T <- [<<"list all devices">>, <<"list all devices nearby">>,
+              <<"list all devices on the network">>, <<"show networked devices">>,
+              <<"List all devices.">>, <<"show me all the devices on my network">>,
+              <<"what devices are online?">>, <<"what are the devices you know about">>,
+              <<"/devices">>, <<"list connected devices">>]].
+
+%% Anything more specific is left to the model (and its tools).
+not_a_list_request_test_() ->
+    [?_assertNot(device_tool:is_list_request(T))
+     || T <- [<<"list all devices that belong to wade">>, <<"where is graviton">>,
+              <<"how many devices are online">>, <<"list all files">>,
+              <<"is the dryer one of the devices">>]].

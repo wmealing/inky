@@ -116,6 +116,7 @@ handle_message(ChatId, Text, Username, Message) ->
 routes() ->
     [fun command/2,
      fun reminder:handle/2,                                    %% "remind me to ..."
+     fun device_tool:handle/2,                                 %% "list all devices"
      fun(T, #{user := U}) -> track_chat:handle(T, U) end,    %% "graviton belongs to athene"
      fun run_command/2].            %% "run date -u", so the model can't invent output
 

@@ -36,6 +36,7 @@ command_lines() ->
      <<"/reload -- re-read configuration">>,
      <<"\"remind me to X at 7pm\" (or in 20 minutes, tomorrow, on friday at 9am), "
        "\"reminders\", \"cancel reminder 3\" -- reminders">>,
+     <<"\"list all devices\" (or /devices) -- everything on the network, online or not">>,
      <<"/owners -- who owns which device">>,
      <<"\"where is X\", \"X belongs to Y\", \"I am <name>\" -- device ownership">>,
      <<"/help -- this message">>].

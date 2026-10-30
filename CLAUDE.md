@@ -115,8 +115,8 @@ git commit, ", modified" if uncommitted), read once at start into a persistent_t
 photos, `my_chat_member`); a failure handling one is logged, never a crash, because
 the updates behind it are already in inky's mailbox. `validate:for/1` checks the
 username against the `allowed_users` setting. Then `inky:route/3` offers the message
-to an ordered list of handlers (`routes/0`: fixed commands, reminders, `track_chat`,
-"run X"), each `fun(Text, #{chat, user}) -> {reply, T} | {reply_pre, T} | pass`; the first that answers
+to an ordered list of handlers (`routes/0`: fixed commands, reminders, the device list,
+`track_chat`, "run X"), each `fun(Text, #{chat, user}) -> {reply, T} | {reply_pre, T} | pass`; the first that answers
 wins, and `ollama_worker:ask/2` gets the rest. **Add a command by adding a handler to
 `routes/0`.**
 
@@ -362,6 +362,13 @@ scope `track`, then `track_store`, then `track_engine`, then `track_source_sup`.
   too, and says nothing if that fails as well (the NUC's own Wi-Fi drops, when every
   device vanishes at once). The decisions are the pure `step/4` and `probed/4`. Not
   persisted: phones unseen at start are `gone` and silent.
+- `device_tool` (`list_devices`) is the inventory: every known device, online or not,
+  with owner, IP, MAC and last seen, as a monospace table (online first). `where_is`
+  is the "who's home" summary by owner and folds unowned devices into a count, so
+  "list all devices" / "what's on the network" need this one. The plain requests ("list
+  all devices", "show networked devices", `/devices`) are answered by
+  `device_tool:handle/2` in `inky:routes/0`, so they never depend on the model choosing
+  the tool; anything more specific goes to the model, which is offered it.
 - `track_tool` (`where_is`) and `track_sensor` (pipeline health) plug into the existing
   tool/sensor discovery. `track:where()` prints everything in the shell.
 
