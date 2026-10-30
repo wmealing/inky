@@ -340,12 +340,12 @@ scope `track`, then `track_store`, then `track_engine`, then `track_source_sup`.
   can be added and devices assigned over Telegram by `track_chat`, which `inky.erl`
   calls *before* the LLM ("X belongs to Y", "Y is a person", "who owns X",
   "remove owner Y", `/owners`, "I am Wade" then "X is mine", "X is a laptop",
-  "X is my phone"). Device kinds come from a fixed word list in `track_chat`
+  "X is my phone", "call X Sony TV" / "rename X to Y"). Device kinds come from a fixed word list in `track_chat`
   (`?DEVICE_KINDS`), so chat never creates atoms. It pattern-matches rather than offering a tool,
   because these write state and qwen drops tool calls. It only acts when the device
   or owner is recognised, so ordinary sentences still reach the model. Chat state
   survives reseeds: subjects carry `origin = chat` and aren't cleared; per-device
-  owner/kind overrides live in `track_owner` (`keep` = not set), re-applied after
+  owner/kind/name overrides live in `track_owner` (`keep` = not set), re-applied after
   config devices are rewritten (chat beats config); "I am Wade" links a Telegram
   username to a subject in `track_link`, checked after config's `telegram`. Chat writes call `mnesia:sync_log()`, because an abrupt VM
   exit otherwise loses Mnesia's unsynced log. `where_is` with no name summarises per

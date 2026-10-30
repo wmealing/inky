@@ -39,6 +39,7 @@ command_lines() ->
      <<"\"list all devices\" (or /devices) -- everything on the network, online or not">>,
      <<"/owners -- who owns which device">>,
      <<"\"where is X\", \"X belongs to Y\", \"I am <name>\" -- device ownership">>,
+     <<"\"call <device> Sony TV\", \"rename X to Y\" -- name a device">>,
      <<"/help -- this message">>].
 
 %% Sensors carry name/0 + description/0 directly.

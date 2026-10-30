@@ -29,7 +29,8 @@
     by,                 %% binary() Telegram username that last changed it
     at,                 %% epoch seconds
     %% Appended (migrated automatically). Only ever append.
-    kind = keep         %% device kind atom from chat, or keep
+    kind = keep,        %% device kind atom from chat, or keep
+    name = keep         %% display name from chat ("call X Sony TV"), or keep
 }).
 
 %% "I am Wade": which subject a Telegram user is, for "graviton is mine".

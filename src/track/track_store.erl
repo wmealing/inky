@@ -23,7 +23,7 @@
          device_for/1, device/1, devices/0, subject/1, subjects/0,
          subject_by_telegram/1, rooms/0,
          discover/3, touch/2, forget/1, discovered_count/0, auto_name/2,
-         add_subject/3, remove_subject/2, set_owner/3, set_kind/3, owners/0,
+         add_subject/3, remove_subject/2, set_owner/3, set_kind/3, set_name/3, owners/0,
          link_telegram/3,
          presence/1, presences/0, put_presence/1, transition/3,
          stays/2, stats/0]).
@@ -326,9 +326,10 @@ apply_owners() ->
      end || #track_owner{device = Dev} = O
                 <- mnesia:match_object(mnesia:table_info(track_owner, wild_pattern))].
 
-overridden(D, #track_owner{subject = S, kind = K}) ->
+overridden(D, #track_owner{subject = S, kind = K, name = N}) ->
     D1 = case S of keep -> D; _ -> D#track_device{subject = S} end,
-    case K of keep -> D1; _ -> D1#track_device{kind = K} end.
+    D2 = case K of keep -> D1; _ -> D1#track_device{kind = K} end,
+    case N of keep -> D2; _ -> D2#track_device{name = N} end.
 
 %% Inside a transaction: merge Change into the device's chat override and
 %% apply it to the device now.
@@ -564,6 +565,17 @@ set_kind(Device, Kind, By) when is_atom(Kind) ->
     F = fun() ->
                 case mnesia:read(track_device, Device) of
                     [D] -> override(D, By, fun(O) -> O#track_owner{kind = Kind} end), ok;
+                    [] -> {error, unknown_device}
+                end
+        end,
+    durable(mnesia:transaction(F)).
+
+%% A display name from chat. It sticks: touch/2 only renames a device while
+%% its name is still the automatic one (from the hostname).
+set_name(Device, Name, By) when is_binary(Name) ->
+    F = fun() ->
+                case mnesia:read(track_device, Device) of
+                    [D] -> override(D, By, fun(O) -> O#track_owner{name = Name} end), ok;
                     [] -> {error, unknown_device}
                 end
         end,

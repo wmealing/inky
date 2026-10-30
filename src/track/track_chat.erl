@@ -12,6 +12,9 @@
 %%   graviton is mine              / ... belongs to me / I own graviton
 %%   graviton is a laptop          sets the device's kind (fixed list below)
 %%   graviton is my laptop         both
+%%   call 48:5f:99:88:1c:7f Sony TV    gives a device a name (also "rename X to Y",
+%%   android is called Sony TV         "X is called/named Y"); it replaces the
+%%                                     automatic one from the hostname for good
 %%   remove owner athene           (only owners added over chat)
 %%   /owners
 %%
@@ -65,6 +68,7 @@
                 | {i_am, Name :: binary()}
                 | {device_kind, Device :: binary(), atom()}
                 | {unknown_kind, Device :: binary(), Word :: binary()}
+                | {rename, Device :: binary(), Name :: binary()}
                 | owners
                 | none.
 -type track_subject_kind() :: person | pet | vehicle | place.
@@ -93,8 +97,8 @@ parse(Text) ->
     %% Questions before assignments: "who owns X" must not read as an
     %% owner called "who".
     %% Subject kinds ("is a person") before device kinds ("is a laptop").
-    first_match(T, [fun owners/1, fun who_owns/1, fun remove_subject/1, fun new_subject/1,
-                    fun is_mine/1, fun i_own/1, fun device_kind/1, fun i_am/1,
+    first_match(T, [fun owners/1, fun who_owns/1, fun remove_subject/1, fun rename/1,
+                    fun new_subject/1, fun is_mine/1, fun i_own/1, fun device_kind/1, fun i_am/1,
                     fun owned_by/1, fun belongs/1, fun owns/1]).
 
 first_match(_T, []) -> none;
@@ -164,6 +168,24 @@ device_kind_atom(W) ->
     case lists:keyfind(W, 1, ?DEVICE_KINDS) of
         {_, K} -> {ok, K};
         false -> error
+    end.
+
+%% "rename X to Y", "X is called Y", "call X Y" (X one word: a MAC, IP or
+%% single-word name) or "call X "Y"" (quoted). Acted on only if X is a known
+%% device, so "my dog is called Rex" still reaches the model.
+rename(T) ->
+    Patterns = ["^rename\\s+(.+?)\\s+(?:to|as)\\s+(.+)$",
+                "^(.+?)\\s+is\\s+(?:now\\s+)?(?:called|named)\\s+(.+)$",
+                "^(?:call|name)\\s+(.+?)\\s+[\"\x{201C}](.+)[\"\x{201D}]$",
+                "^(?:call|name)\\s+(\\S+)\\s+(.+)$"],
+    case [M || P <- Patterns, {match, M} <- [re(T, P)]] of
+        [[Dev, New] | _] ->
+            Name = string:trim(New, both, " \"\x{201C}\x{201D}'"),
+            case Name =/= <<>> andalso string:length(Name) =< 40 of
+                true -> {rename, name(Dev), Name};
+                false -> none
+            end;
+        [] -> none
     end.
 
 i_own(T) ->
@@ -241,6 +263,14 @@ act({device_kind, DevName, Kind}, User) ->
         {ok, D} ->
             ok = track_store:set_kind(D#track_device.id, Kind, User),
             reply([dev_text(D), " is now marked as a ", atom_to_list(Kind), "."]);
+        not_found -> pass;
+        Other -> device_problem(Other, DevName)
+    end;
+act({rename, DevName, Name}, User) ->
+    case exact_device(DevName) of
+        {ok, D} ->
+            ok = track_store:set_name(D#track_device.id, Name, User),
+            reply([dev_text(D), " is now called ", Name, "."]);
         not_found -> pass;
         Other -> device_problem(Other, DevName)
     end;
@@ -359,6 +389,23 @@ reply(IoData) -> {reply, unicode:characters_to_binary(IoData)}.
 
 %% {ok, Device} | {ambiguous, [Device]} | not_found. A MAC nobody has seen
 %% yet gets a device now, so a phone can be assigned before it next joins.
+%% Only an exact match -- MAC, IP, or a device's whole name or hostname --
+%% for renames: "call me later" must not rename a device whose name merely
+%% contains "me".
+exact_device(Name) ->
+    case find_device(Name) of
+        {ok, D} = Found ->
+            Exact = mac(Name) =/= error
+                orelse element(1, inet:parse_ipv4strict_address(binary_to_list(Name))) =:= ok
+                orelse lists:member(string:lowercase(Name), device_names(D)),
+            case Exact of
+                true -> Found;
+                false -> not_found
+            end;
+        Other ->
+            Other
+    end.
+
 find_device(Name) ->
     case mac(Name) of
         {ok, Mac} ->

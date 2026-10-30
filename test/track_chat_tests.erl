@@ -62,3 +62,21 @@ device_kind_test() ->
     ?assertEqual({unknown_kind, <<"Graviton">>, <<"toaster">>}, p(<<"Graviton is a toaster">>)),
     %% Subject kinds still win.
     ?assertEqual({new_subject, <<"Ute">>, vehicle}, p(<<"Ute is a car">>)).
+
+rename_test_() ->
+    [?_assertEqual({rename, <<"48:5f:99:88:1c:7f">>, <<"Sony TV">>},
+                   track_chat:parse(<<"call 48:5f:99:88:1c:7f Sony TV">>)),
+     ?_assertEqual({rename, <<"Android">>, <<"Sony TV">>},
+                   track_chat:parse(<<"rename Android to Sony TV">>)),
+     ?_assertEqual({rename, <<"android">>, <<"Sony TV">>},
+                   track_chat:parse(<<"android is called Sony TV.">>)),
+     ?_assertEqual({rename, <<"3c:31:74:01:ba:87">>, <<"The Living Room display">>},
+                   track_chat:parse(<<"name 3c:31:74:01:ba:87 \"The Living Room display\"">>)),
+     %% The device keeps name/1's "the" handling; the new name is kept as typed.
+     ?_assertEqual({rename, <<"nest hub">>, <<"The Hub">>},
+                   track_chat:parse(<<"call the nest hub \"The Hub\"">>)),
+     %% Still a kind, not a name.
+     ?_assertEqual({device_kind, <<"android">>, tv}, track_chat:parse(<<"android is a tv">>)),
+     %% Parses as a rename of "me"; act/2 then needs an exact device match
+     %% (exact_device/1), so it reaches the model unless a device is called "me".
+     ?_assertEqual({rename, <<"me">>, <<"later">>}, track_chat:parse(<<"call me later">>))].
