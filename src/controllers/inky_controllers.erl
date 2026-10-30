@@ -16,18 +16,7 @@
 
 %% Modules of the inky application carrying -behaviour(inky_controller).
 all() ->
-    {ok, Modules} = application:get_key(inky, modules),
-    lists:filter(fun is_controller/1, Modules).
-
-is_controller(Module) ->
-    case code:ensure_loaded(Module) of
-        {module, Module} ->
-            Attrs = Module:module_info(attributes),
-            lists:member(inky_controller,
-                         lists:flatten(proplists:get_all_values(behaviour, Attrs)));
-        _ ->
-            false
-    end.
+    inky_plugins:implementing(inky_controller).
 
 %% Ollama function schemas for the controllers matching this (lowercased)
 %% message, one per action.

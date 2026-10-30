@@ -5,6 +5,12 @@
  %% weather_tool (Open-Meteo, no key): the town its "home" is.
  {weather, [{city, <<"Brisbane">>}]},
  {inky, [{name, "your_bot_name"}, {token, "your_bot_token"},
+	 %% Telegram usernames allowed to use the bot, and the chat that
+	 %% unprompted messages (alerts, "X has left") go to.
+	 {allowed_users, ["your_telegram_username"]},
+	 {owner_chat_id, 123456789},
+	 %% The model inky talks to (these are the defaults).
+	 {ollama, [{url, "http://localhost:11434/api/chat"}, {model, "qwen2.5:7b"}]},
 	 %% Where the file tools (read_file, write_file, execute_file) may go.
 	 %% "~" is the bot user's home. These are the defaults. Secrets
 	 %% (sys.config, bot.config*, vm.args, .erlang.cookie, .ssh) are always

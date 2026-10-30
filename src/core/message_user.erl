@@ -1,16 +1,15 @@
 -module(message_user).
 -behaviour(gen_server).
 
--export([start_link/1, send/1, send_sync/2]).
--export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
+%% Messages inky sends unprompted (alerts, "X has left", start/stop
+%% notices) to the owner's chat (inky_telegram:owner/0). A gen_server so
+%% callers never wait on Telegram and the messages go out in order.
 
--define(CHAT_ID, 118403883).
+-export([start_link/0, send/1, send_sync/2]).
+-export([init/1, handle_call/3, handle_cast/2]).
 
--record(state, {bot_name}).
-
-%% --- API ---
-start_link(BotName) ->
-    gen_server:start_link({local, ?MODULE}, ?MODULE, [BotName], []).
+start_link() ->
+    gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 
 -spec send(unicode:chardata()) -> ok.
 send(Message) ->
@@ -24,35 +23,12 @@ send_sync(Message, Timeout) ->
     catch exit:Reason -> {error, Reason}
     end.
 
-%% --- Callbacks ---
-init([BotName]) ->
-    {ok, #state{bot_name = BotName}}.
+init([]) ->
+    {ok, no_state}.
 
 handle_call({send, Message}, _From, State) ->
-    {reply, deliver(State#state.bot_name, Message), State};
-handle_call(_Request, _From, State) ->
-    {reply, ok, State}.
+    {reply, inky_telegram:send(inky_telegram:owner(), Message), State}.
 
 handle_cast({send, Message}, State) ->
-    deliver(State#state.bot_name, Message),
-    {noreply, State};
-handle_cast(_Msg, State) ->
+    inky_telegram:send(inky_telegram:owner(), Message),
     {noreply, State}.
-
-handle_info(_Info, State) ->
-    {noreply, State}.
-
-terminate(_Reason, _State) ->
-    ok.
-
-%% --- Internal ---
-deliver(BotName, Message) ->
-    Text = unicode:characters_to_binary(Message),
-    case pe4kin:send_message(BotName, #{chat_id => ?CHAT_ID, text => Text}) of
-        {ok, _} ->
-            io:format("MESSAGE_USER: sent~n"),
-            ok;
-        Error ->
-            io:format("MESSAGE_USER: send failed: ~p~n", [Error]),
-            {error, Error}
-    end.

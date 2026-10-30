@@ -35,7 +35,7 @@ matches(Content) ->
                <<"get home">>, <<"got home">>, <<"not home">>, <<"not at home">>,
                <<"who's out">>, <<"who is out">>, <<"who's away">>, <<"who is away">>,
                <<"who's here">>, <<"who is here">>, <<"anyone here">>, <<"everyone home">>],
-    lists:any(fun(P) -> binary:match(Content, P) =/= nomatch end, Phrases ++ names())
+    inky_tool:mentions(Content, Phrases ++ names())
         %% "home ?", "home ." -- people type a space before the mark.
         orelse re:run(Content, "\\bhome\\s*[?.!]") =/= nomatch.
 
@@ -51,24 +51,14 @@ names() ->
     [N || N <- lists:usort(Subjects ++ Devices ++ Rooms), byte_size(N) >= 3].
 
 schema() ->
-    #{<<"type">> => <<"function">>,
-      <<"function">> =>
-          #{<<"name">> => name(),
-            <<"description">> =>
-                <<"Where tracked devices are right now: home or away, and which "
-                  "room when known. Devices are grouped by who owns them "
-                  "(people, pets, vehicles). This reports where the DEVICE is, "
-                  "which is not necessarily where its owner is.">>,
-            <<"parameters">> =>
-                #{<<"type">> => <<"object">>,
-                  <<"properties">> =>
-                      #{<<"name">> =>
-                            #{<<"type">> => <<"string">>,
-                              <<"description">> =>
-                                  <<"The name of one specific person, pet, vehicle "
-                                    "or device. Leave this out for general questions "
-                                    "like \"who's home?\" or \"what devices are "
-                                    "there?\".">>}}}}}.
+    inky_tool:function(
+      name(),
+      <<"Where tracked devices are right now: home or away, and which room when known. "
+        "Devices are grouped by who owns them (people, pets, vehicles). This reports where "
+        "the DEVICE is, which is not necessarily where its owner is.">>,
+      #{name => {string, <<"The name of one specific person, pet, vehicle or device. Leave "
+                           "this out for general questions like \"who's home?\" or \"what "
+                           "devices are there?\".">>}}).
 
 %% Already laid out as a list, with MACs and IPs a small model would
 %% mangle or drop when paraphrasing, so it goes to the chat as written.

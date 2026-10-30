@@ -315,7 +315,4 @@ llm_override() ->
     cfg(llm_override, false) =:= true.
 
 cfg(Key, Default) ->
-    case application:get_env(inky, fact_extractor) of
-        {ok, Props} when is_list(Props) -> proplists:get_value(Key, Props, Default);
-        _ -> Default
-    end.
+    inky_env:get([fact_extractor, Key], Default).

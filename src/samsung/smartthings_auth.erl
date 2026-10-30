@@ -96,7 +96,7 @@ handle_info(_, St) -> {noreply, St}.
 %%--------------------------------------------------------------------
 
 env() ->
-    application:get_env(inky, smartthings, []).
+    inky_env:section(smartthings).
 
 config_mode(Env) ->
     case {bin(proplists:get_value(client_id, Env)),

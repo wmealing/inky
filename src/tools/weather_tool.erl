@@ -29,24 +29,13 @@ matches(Content) ->
     Keywords = [<<"weather">>, <<"temperature">>, <<"forecast">>, <<"rain">>,
                 <<"raining">>, <<"sunny">>, <<"humidity">>, <<"hot ">>, <<"cold ">>,
                 <<"storm">>, <<"umbrella">>],
-    lists:any(fun(K) -> binary:match(Content, K) =/= nomatch end, Keywords).
+    inky_tool:mentions(Content, Keywords).
 
 schema() ->
-    #{<<"type">> => <<"function">>,
-      <<"function">> => #{
-        <<"name">> => name(),
-        <<"description">> => <<"Weather now, or the forecast for a day in the next week.">>,
-        <<"parameters">> => #{
-            <<"type">> => <<"object">>,
-            <<"properties">> => #{
-                <<"location">> => #{<<"type">> => <<"string">>,
-                                    <<"description">> => <<"Town or suburb. Leave out for home.">>},
-                <<"day">> => #{<<"type">> => <<"string">>,
-                               <<"description">> => <<"today, tomorrow, a weekday such as "
-                                                      "saturday, or week for the next 7 days.">>}
-            }
-        }
-      }}.
+    inky_tool:function(name(), <<"Weather now, or the forecast for a day in the next week.">>,
+                       #{location => {string, <<"Town or suburb. Leave out for home.">>},
+                         day => {string, <<"today, tomorrow, a weekday such as saturday, "
+                                           "or week for the next 7 days.">>}}).
 
 dispatch(Args) when is_map(Args) ->
     Location = text_arg(Args, [<<"location">>, <<"city">>, <<"city_name">>, <<"place">>]),
@@ -107,11 +96,7 @@ home() ->
     end.
 
 home_city() ->
-    case application:get_env(weather, city) of
-        {ok, C} when is_binary(C) -> C;
-        {ok, C} when is_list(C) -> list_to_binary(C);
-        _ -> <<"Brisbane">>
-    end.
+    unicode:characters_to_binary(inky_env:get(weather, [city], <<"Brisbane">>)).
 
 %% The whole name first, then each comma-separated part.
 lookup(Name) ->

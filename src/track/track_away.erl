@@ -283,7 +283,5 @@ name(#track_device{id = Id, name = N}) when is_binary(N) -> [N, " (", track:labe
 name(#track_device{id = Id}) -> track:label(Id).
 
 cfg() ->
-    Props = track:cfg(away, []),
-    #{after_s => proplists:get_value(after_s, Props, 300),
-      probe_s => proplists:get_value(probe_s, Props, 60),
-      kinds => proplists:get_value(kinds, Props, [phone])}.
+    Get = fun(Key, Default) -> inky_env:get([track, away, Key], Default) end,
+    #{after_s => Get(after_s, 300), probe_s => Get(probe_s, 60), kinds => Get(kinds, [phone])}.

@@ -23,25 +23,15 @@ interpret() -> true.
 %% by one of its keywords, plus a couple of generic openers.
 matches(Content) ->
     Words = [<<"sensor">>, <<"sensors">>] ++ lists:flatmap(fun keywords/1, running()),
-    lists:any(fun(W) -> binary:match(Content, W) =/= nomatch end, Words).
+    inky_tool:mentions(Content, Words).
 
 schema() ->
-    Names = [Mod:name() || Mod <- running()],
-    #{<<"type">> => <<"function">>,
-      <<"function">> => #{
-        <<"name">> => name(),
-        <<"description">> => <<"Read a live sensor on the machine inky runs on. "
-                               "Available sensors:\n", (sensor_list())/binary,
-                               "\nOmit the sensor argument to read all of them.">>,
-        <<"parameters">> => #{
-            <<"type">> => <<"object">>,
-            <<"properties">> => #{
-                <<"sensor">> => #{<<"type">> => <<"string">>,
-                                  <<"enum">> => Names,
-                                  <<"description">> => <<"Which sensor to read">>}
-            }
-        }
-      }}.
+    inky_tool:function(name(),
+                       <<"Read a live sensor on the machine inky runs on. Available sensors:\n",
+                         (sensor_list())/binary, "\nOmit the sensor argument to read all of them.">>,
+                       #{sensor => #{<<"type">> => <<"string">>,
+                                     <<"enum">> => [Mod:name() || Mod <- running()],
+                                     <<"description">> => <<"Which sensor to read">>}}).
 
 dispatch(Args) ->
     case requested(Args) of

@@ -31,45 +31,23 @@ matches(Content) ->
             <<"who said">>, <<"what did you">>,
             <<"fact">>, <<"facts">>, <<"last time">>, <<"earlier">>,
             <<"memory">>, <<"forgot">>],
-    lists:any(fun(K) -> binary:match(Content, K) =/= nomatch end, Keys).
+    inky_tool:mentions(Content, Keys).
 
 schema() ->
-    #{<<"type">> => <<"function">>,
-      <<"function">> =>
-          #{<<"name">> => name(),
-            <<"description">> =>
-                <<"Search things the user has said in past conversations, and "
-                  "things you said back. Each stored fact records who, what, "
-                  "when, where, how and why, plus the sentence it came from "
-                  "and when it was recorded. Use this whenever the user asks "
-                  "what was said before, or refers to something earlier that "
-                  "is not in the current conversation.">>,
-            <<"parameters">> =>
-                #{<<"type">> => <<"object">>,
-                  <<"properties">> =>
-                      #{<<"query">> =>
-                            #{<<"type">> => <<"string">>,
-                              <<"description">> =>
-                                  <<"Words to search for, e.g. \"pump\" or "
-                                    "\"fence paddock\". All words must appear.">>},
-                        <<"who">> =>
-                            #{<<"type">> => <<"string">>,
-                              <<"description">> =>
-                                  <<"Only facts about this person.">>},
-                        <<"speaker">> =>
-                            #{<<"type">> => <<"string">>,
-                              <<"enum">> => [<<"user">>, <<"bot">>, <<"any">>],
-                              <<"description">> =>
-                                  <<"Who said it. Defaults to the user.">>},
-                        <<"since">> =>
-                            #{<<"type">> => <<"string">>,
-                              <<"description">> =>
-                                  <<"How far back to look: \"24h\", \"7d\", "
-                                    "\"3w\", \"6m\". Defaults to all time.">>},
-                        <<"limit">> =>
-                            #{<<"type">> => <<"integer">>,
-                              <<"description">> =>
-                                  <<"How many facts to return, at most 50.">>}}}}}.
+    inky_tool:function(
+      name(),
+      <<"Search things the user has said in past conversations, and things you said back. "
+        "Each stored fact records who, what, when, where, how and why, plus the sentence it "
+        "came from and when it was recorded. Use this whenever the user asks what was said "
+        "before, or refers to something earlier that is not in the current conversation.">>,
+      #{query => {string, <<"Words to search for, e.g. \"pump\" or \"fence paddock\". "
+                            "All words must appear.">>},
+        who => {string, <<"Only facts about this person.">>},
+        speaker => #{<<"type">> => <<"string">>, <<"enum">> => [<<"user">>, <<"bot">>, <<"any">>],
+                     <<"description">> => <<"Who said it. Defaults to the user.">>},
+        since => {string, <<"How far back to look: \"24h\", \"7d\", \"3w\", \"6m\". "
+                            "Defaults to all time.">>},
+        limit => {integer, <<"How many facts to return, at most 50.">>}}).
 
 %%--------------------------------------------------------------------
 %% Dispatch

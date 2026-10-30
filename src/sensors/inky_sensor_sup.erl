@@ -32,20 +32,7 @@ sensors() ->
     end.
 
 discover() ->
-    case application:get_key(inky, modules) of
-        {ok, Modules} -> lists:filter(fun is_sensor_module/1, Modules);
-        undefined -> []
-    end.
-
-is_sensor_module(Module) ->
-    case code:ensure_loaded(Module) of
-        {module, Module} ->
-            Attrs = Module:module_info(attributes),
-            Behaviours = lists:flatten(proplists:get_all_values(behaviour, Attrs)),
-            lists:member(inky_sensor, Behaviours);
-        _ ->
-            false
-    end.
+    inky_plugins:implementing(inky_sensor).
 
 init([]) ->
     ChildSpecs = [child_spec(Mod) || Mod <- sensors()],

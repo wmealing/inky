@@ -1,33 +1,16 @@
-%%%-------------------------------------------------------------------
-%%% @author Wade Mealing <wmealing@gmail.com>
-%%% @copyright (C) 2026, Wade Mealing
-%%% @doc
-%%%
-%%% @end
-%%% Created : 31 Jan 2026 by Wade Mealing <wmealing@gmail.com>
-%%%-------------------------------------------------------------------
 -module(validate).
 
-%% API
+%% Who may use the bot: the `allowed_users' setting, Telegram usernames.
+%% Everyone else is turned away, and someone with no username at all (<<>>)
+%% is never allowed.
+
 -export([for/1]).
 
-%%%===================================================================
-%%% API
-%%%===================================================================
+-define(DEFAULT_ALLOWED, [<<"wmealing">>]).
+
+-spec for(binary()) -> boolean().
+for(<<>>) ->
+    false;
 for(Username) ->
-    case Username of
-        <<"wmealing">> ->
-            true;
-        _ ->
-            dontknowyou
-    end.
-
-%%--------------------------------------------------------------------
-%% @doc
-%% @spec
-%% @end
-%%--------------------------------------------------------------------
-
-%%%===================================================================
-%%% Internal functions
-%%%===================================================================
+    Allowed = [unicode:characters_to_binary(U) || U <- inky_env:get([allowed_users], ?DEFAULT_ALLOWED)],
+    lists:member(string:lowercase(Username), [string:lowercase(U) || U <- Allowed]).

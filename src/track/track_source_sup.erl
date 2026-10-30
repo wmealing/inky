@@ -34,19 +34,7 @@ child_spec(Mod) ->
       modules => [Mod]}.
 
 discover() ->
-    case application:get_key(inky, modules) of
-        {ok, Modules} -> lists:filter(fun is_source/1, Modules);
-        undefined -> []
-    end.
-
-is_source(Module) ->
-    case code:ensure_loaded(Module) of
-        {module, Module} ->
-            Attrs = Module:module_info(attributes),
-            lists:member(track_source, lists:flatten(proplists:get_all_values(behaviour, Attrs)));
-        _ ->
-            false
-    end.
+    inky_plugins:implementing(track_source).
 
 safe_enabled(M) ->
     try M:enabled() =:= true

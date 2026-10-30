@@ -40,10 +40,8 @@ matches(Content) ->
     Things = [<<"dryer">>, <<"washer">>, <<"washing machine">>, <<"laundry">>, <<"appliance">>],
     Verbs = [<<"start">>, <<"stop">>, <<"pause">>, <<"resume">>, <<"turn on">>,
              <<"turn off">>, <<"cancel">>, <<"run">>],
-    has_any(Content, Things) andalso has_any(Content, Verbs).
+    inky_tool:mentions(Content, Things) andalso inky_tool:mentions(Content, Verbs).
 
-has_any(Content, Words) ->
-    lists:any(fun(W) -> binary:match(Content, W) =/= nomatch end, Words).
 
 needs_confirm(<<"pause">>, _Args) -> false;
 needs_confirm(_Action, _Args) -> true.

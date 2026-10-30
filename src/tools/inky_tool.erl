@@ -43,3 +43,46 @@
 -callback interpret_instruction() -> binary().
 
 -optional_callbacks([interpret/0, interpret_instruction/0]).
+
+%%--------------------------------------------------------------------
+%% Helpers for writing tools and controllers
+%%--------------------------------------------------------------------
+
+-export([mentions/2, function/3, function/4]).
+
+%% Does the (lowercased) message contain any of these words or phrases?
+%% For matches/1: mentions(Content, [<<"weather">>, <<"forecast">>]).
+-spec mentions(binary(), [binary()]) -> boolean().
+mentions(Content, Words) ->
+    lists:any(fun(W) -> binary:match(Content, W) =/= nomatch end, Words).
+
+%% An Ollama function schema, for schema/0. Properties maps each argument
+%% to its JSON-schema type and description:
+%%   function(<<"get_weather">>, <<"Weather now or the forecast.">>,
+%%            #{location => {string, <<"Town or suburb.">>}})
+%% function/4 also lists the arguments the model must supply.
+-spec function(binary(), binary(), #{atom() | binary() => {atom(), binary()} | map()}) -> map().
+function(Name, Description, Properties) ->
+    function(Name, Description, Properties, []).
+
+-spec function(binary(), binary(), map(), [atom() | binary()]) -> map().
+function(Name, Description, Properties, Required) ->
+    Params = #{<<"type">> => <<"object">>,
+               <<"properties">> => maps:fold(fun(K, V, Acc) -> Acc#{key(K) => property(V)} end,
+                                             #{}, Properties)},
+    #{<<"type">> => <<"function">>,
+      <<"function">> => #{<<"name">> => Name,
+                          <<"description">> => Description,
+                          <<"parameters">> => case Required of
+                                                  [] -> Params;
+                                                  _ -> Params#{<<"required">> => [key(R) || R <- Required]}
+                                              end}}.
+
+%% {Type, Description}, or a JSON-schema map as-is (for enums, arrays...).
+property({Type, Description}) ->
+    #{<<"type">> => atom_to_binary(Type), <<"description">> => Description};
+property(Schema) when is_map(Schema) ->
+    Schema.
+
+key(K) when is_atom(K) -> atom_to_binary(K);
+key(K) when is_binary(K) -> K.

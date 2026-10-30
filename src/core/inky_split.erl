@@ -12,25 +12,24 @@
 %% doubt -- not compound-looking, a bad reply, one part, too many -- leaves
 %% the message whole, which is exactly the old behaviour.
 
--export([parts/3]).
+-export([parts/1]).
 %% Pure, for tests.
 -export([looks_compound/1, parse/2]).
 
 -define(MAX_PARTS, 5).
 -define(TIMEOUT_MS, 30000).
--define(HTTP_OPTS, [with_body, {connect_timeout, 5000}, {recv_timeout, ?TIMEOUT_MS},
-                    {pool, false}]).
 
 %% The questions in Text, or [Text] when it is one (or when unsure).
--spec parts(binary(), binary(), binary()) -> [binary(), ...].
-parts(Text, Model, Url) ->
+-spec parts(binary()) -> [binary(), ...].
+parts(Text) ->
     case looks_compound(Text) of
         false ->
             [Text];
         true ->
-            case ask(Text, Model, Url) of
-                {ok, Content} ->
-                    Parts = parse(Content, Text),
+            case ollama:json([system() | examples()] ++ [user(Text)], schema(),
+                             #{timeout => ?TIMEOUT_MS}) of
+                {ok, Reply} ->
+                    Parts = parse(Reply, Text),
                     length(Parts) > 1 andalso io:format("SPLIT: ~p~n", [Parts]),
                     Parts;
                 {error, Reason} ->
@@ -51,10 +50,11 @@ looks_compound(Text) ->
         orelse re:run(T, ",\\s*(what|who|where|when|why|how|is|are|can|could|will|would|"
                          "do|does|did|tell|show|check|give)\\b", [unicode]) =/= nomatch.
 
-%% The parts in the model's reply, or [Original] if it isn't a usable split.
--spec parse(binary(), binary()) -> [binary(), ...].
-parse(Content, Original) ->
-    try json:decode(Content) of
+%% The parts in the model's (decoded) reply, or [Original] if it isn't a
+%% usable split.
+-spec parse(term(), binary()) -> [binary(), ...].
+parse(Reply, Original) ->
+    case Reply of
         #{<<"questions">> := Qs} when is_list(Qs) ->
             Parts = [P || Q <- Qs, is_binary(Q), P <- [string:trim(Q)], P =/= <<>>],
             Len = lists:sum([byte_size(P) || P <- Parts]),
@@ -69,32 +69,13 @@ parse(Content, Original) ->
             end;
         _ ->
             [Original]
-    catch
-        _:_ -> [Original]
     end.
 
-ask(Text, Model, Url) ->
-    Schema = #{<<"type">> => <<"object">>,
-               <<"properties">> => #{<<"questions">> => #{<<"type">> => <<"array">>,
-                                                          <<"items">> => #{<<"type">> => <<"string">>}}},
-               <<"required">> => [<<"questions">>]},
-    Body = json:encode(#{<<"model">> => Model,
-                         <<"stream">> => false,
-                         <<"format">> => Schema,
-                         <<"options">> => #{<<"temperature">> => 0},
-                         <<"messages">> => [system() | examples()] ++ [user(Text)]}),
-    try hackney:request(post, Url, [{<<"content-type">>, <<"application/json">>}], Body,
-                        ?HTTP_OPTS) of
-        {ok, 200, _, Resp} ->
-            case json:decode(Resp) of
-                #{<<"message">> := #{<<"content">> := C}} when is_binary(C) -> {ok, C};
-                Other -> {error, {unexpected, Other}}
-            end;
-        {ok, Status, _, Resp} -> {error, {http, Status, Resp}};
-        {error, Reason} -> {error, Reason}
-    catch
-        Class:Reason -> {error, {Class, Reason}}
-    end.
+schema() ->
+    #{<<"type">> => <<"object">>,
+      <<"properties">> => #{<<"questions">> => #{<<"type">> => <<"array">>,
+                                                 <<"items">> => #{<<"type">> => <<"string">>}}},
+      <<"required">> => [<<"questions">>]}.
 
 system() ->
     #{<<"role">> => <<"system">>,

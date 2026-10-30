@@ -255,7 +255,4 @@ size_alerts(_) ->
 %%--------------------------------------------------------------------
 
 cfg(Key, Default) ->
-    case application:get_env(inky, fact_sensor) of
-        {ok, Props} when is_list(Props) -> proplists:get_value(Key, Props, Default);
-        _ -> Default
-    end.
+    inky_env:get([fact_sensor, Key], Default).

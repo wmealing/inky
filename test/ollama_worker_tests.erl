@@ -1,21 +1,14 @@
 -module(ollama_worker_tests).
 
-%% The monospace path for {preformatted, Text} tool results.
-
 -include_lib("eunit/include/eunit.hrl").
 
-html_escape_test() ->
-    ?assertEqual(<<"a &lt;b&gt; &amp;amp; c">>, ollama_worker:html_escape(<<"a <b> &amp; c">>)).
+msgs(N) -> [#{<<"n">> => I} || I <- lists:seq(1, N)].
 
-short_table_is_one_part_test() ->
-    T = <<"name  ip\nnbn   192.168.1.1">>,
-    ?assertEqual([T], ollama_worker:pre_parts(T)).
+%% The system prompt stays; the oldest of the rest go.
+trim_keeps_system_and_newest_test() ->
+    [S | Rest] = [system | msgs(50)],
+    ?assertEqual([S | lists:nthtail(10, Rest)], ollama_worker:trim([S | Rest], 40)).
 
-long_table_splits_between_lines_test() ->
-    Line = binary:copy(<<"x">>, 100),
-    Table = iolist_to_binary(lists:join(<<"\n">>, lists:duplicate(100, Line))),
-    Parts = ollama_worker:pre_parts(Table),
-    ?assert(length(Parts) > 1),
-    [?assert(byte_size(P) =< 4000) || P <- Parts],
-    %% Nothing lost or reordered, and no line cut in half.
-    ?assertEqual(Table, iolist_to_binary(lists:join(<<"\n">>, Parts))).
+trim_leaves_short_history_alone_test() ->
+    H = [system | msgs(3)],
+    ?assertEqual(H, ollama_worker:trim(H, 40)).

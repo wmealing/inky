@@ -12,13 +12,11 @@
 %%   - fact_extractor is fed from inside ollama_worker:handle_call/3. A call
 %%     back into ollama_worker from that path deadlocks outright.
 %%
-%% So this module owns its own non-streaming HTTP request. It is meant to run
-%% in a short-lived process spawned by fact_extractor, one at a time.
+%% So it makes its own structured request through ollama:json/3. It is meant
+%% to run in a short-lived process spawned by fact_extractor, one at a time.
 
 -export([enrich/2, enabled/0, model/0]).
 
--define(DEFAULT_URL, <<"http://localhost:11434/api/chat">>).
--define(DEFAULT_MODEL, <<"qwen2.5:7b">>).
 -define(DEFAULT_TIMEOUT, 60000).
 -define(MAX_SLOT_BYTES, 300).
 
@@ -29,7 +27,7 @@
 enabled() -> cfg(llm_enrich, false) =:= true.
 
 -spec model() -> binary().
-model() -> to_bin(cfg(llm_model, ?DEFAULT_MODEL)).
+model() -> to_bin(cfg(llm_model, ollama:model())).
 
 %% Returns a map keyed by the atoms who/what/when/where/how/why, holding only
 %% the slots the model actually filled. Never raises -- the caller is a
@@ -43,20 +41,12 @@ enrich(Sentence, SpeakerName) ->
     end.
 
 request(Sentence, SpeakerName) ->
-    Payload = #{<<"model">> => model(),
-                <<"stream">> => false,
-                %% Ollama's structured-output mode: constrain generation to
-                %% this schema so we get JSON back instead of a small model's
-                %% idea of a helpful preamble.
-                <<"format">> => format_schema(),
-                <<"options">> => #{<<"temperature">> => 0},
-                <<"messages">> => [system_message(SpeakerName),
-                                   #{<<"role">> => <<"user">>,
-                                     <<"content">> => Sentence}]},
-    Options = [{recv_timeout, timeout()}, {connect_timeout, 5000}, with_body],
-    case hackney:request(post, url(), [], json:encode(Payload), Options) of
-        {ok, 200, _Headers, Body} -> decode(Body);
-        {ok, Status, _Headers, Body} -> {error, {http, Status, truncate(Body, 200)}};
+    Messages = [system_message(SpeakerName), #{<<"role">> => <<"user">>, <<"content">> => Sentence}],
+    Opts = #{model => model(), url => to_bin(cfg(llm_url, ollama:url())),
+             timeout => cfg(llm_timeout, ?DEFAULT_TIMEOUT)},
+    case ollama:json(Messages, format_schema(), Opts) of
+        {ok, Map} when is_map(Map) -> {ok, slots(Map)};
+        {ok, Other} -> {error, {not_an_object, Other}};
         {error, Reason} -> {error, Reason}
     end.
 
@@ -84,30 +74,6 @@ format_schema() ->
 %%--------------------------------------------------------------------
 %% Response handling
 %%--------------------------------------------------------------------
-
-%% Two layers of JSON: the Ollama envelope, and the model's answer as a string
-%% inside message.content. Either can be malformed -- a small model under a
-%% schema still occasionally emits something that does not parse.
-decode(Body) ->
-    case safe_json(Body) of
-        {ok, #{<<"message">> := #{<<"content">> := Content}}} ->
-            case safe_json(Content) of
-                {ok, Map} when is_map(Map) -> {ok, slots(Map)};
-                {ok, Other} -> {error, {not_an_object, Other}};
-                {error, R} -> {error, {bad_content_json, R}}
-            end;
-        {ok, Other} ->
-            {error, {unexpected_response, Other}};
-        {error, R} ->
-            {error, {bad_envelope_json, R}}
-    end.
-
-safe_json(Bin) ->
-    try
-        {ok, json:decode(Bin)}
-    catch
-        C:E -> {error, {C, E}}
-    end.
 
 %% Keep only the six known keys, only when they carry usable text. `null',
 %% empty strings and the literal words models emit when they mean "nothing"
@@ -155,14 +121,8 @@ truncate(B, Max) -> <<(binary:part(B, 0, Max))/binary, "...">>.
 %% Config
 %%--------------------------------------------------------------------
 
-url() -> to_bin(cfg(llm_url, ?DEFAULT_URL)).
-timeout() -> cfg(llm_timeout, ?DEFAULT_TIMEOUT).
-
 cfg(Key, Default) ->
-    case application:get_env(inky, fact_extractor) of
-        {ok, Props} when is_list(Props) -> proplists:get_value(Key, Props, Default);
-        _ -> Default
-    end.
+    inky_env:get([fact_extractor, Key], Default).
 
 to_bin(B) when is_binary(B) -> B;
 to_bin(L) -> iolist_to_binary(L).

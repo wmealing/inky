@@ -16,10 +16,8 @@ name() -> <<"write_file">>.
 matches(Content) ->
     Verbs = [<<"write">>, <<"save">>, <<"create">>, <<"make">>, <<"store">>,
              <<"put">>, <<"new file">>],
-    has_any(Content, Verbs) andalso has_any(Content, [<<"file">>]).
+    inky_tool:mentions(Content, Verbs) andalso inky_tool:mentions(Content, [<<"file">>]).
 
-has_any(Content, Words) ->
-    lists:any(fun(W) -> binary:match(Content, W) =/= nomatch end, Words).
 
 description() -> <<"Writes files on this machine.">>.
 

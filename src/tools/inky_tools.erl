@@ -2,22 +2,10 @@
 
 -export([all/0, relevant_schemas/1, dispatch/2, interpret/1, interpret_instruction/1]).
 
-%% Auto-discovers tool modules: any module belonging to the inky
-%% application whose `-behaviour(inky_tool)` attribute is set. Adding a
-%% new tool is just adding such a module -- nothing here needs editing.
+%% Every module declaring -behaviour(inky_tool): adding a tool is just
+%% adding such a module -- nothing here needs editing.
 all() ->
-    {ok, Modules} = application:get_key(inky, modules),
-    lists:filter(fun is_tool_module/1, Modules).
-
-is_tool_module(Module) ->
-    case code:ensure_loaded(Module) of
-        {module, Module} ->
-            Attrs = Module:module_info(attributes),
-            Behaviours = lists:flatten(proplists:get_all_values(behaviour, Attrs)),
-            lists:member(inky_tool, Behaviours);
-        _ ->
-            false
-    end.
+    inky_plugins:implementing(inky_tool).
 
 %% Schemas for tools and controllers whose keywords match the latest user
 %% message -- only these are advertised to the model for this request.

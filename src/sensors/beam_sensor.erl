@@ -247,7 +247,4 @@ fmt_mailbox(#{name := Name, queue := Q}) ->
 %% --- config ---
 
 cfg(Key, Default) ->
-    case application:get_env(inky, beam_sensor) of
-        {ok, Props} when is_list(Props) -> proplists:get_value(Key, Props, Default);
-        _ -> Default
-    end.
+    inky_env:get([beam_sensor, Key], Default).

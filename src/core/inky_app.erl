@@ -1,24 +1,16 @@
-%%%-------------------------------------------------------------------
-%% @doc inky public API
-%% @end
-%%%-------------------------------------------------------------------
-
 -module(inky_app).
 
 -behaviour(application).
 
 -export([start/2, prep_stop/1, stop/1]).
 
--include("bot.hrl").
-
+%% launch_bot/3 without a receiver only registers the token, which every
+%% send needs; the receiver itself is supervised in inky_sup.
 start(_StartType, _StartArgs) ->
-    {ok, Name} = application:get_env(inky, name),
     {ok, Token} = application:get_env(inky, token),
-    BotName = unicode:characters_to_binary(Name),
-    BotToken = unicode:characters_to_binary(Token),
-    State = #auth_state{name = BotName, token = BotToken},
-    pe4kin:launch_bot(State#auth_state.name, State#auth_state.token, #{receiver => true}),
-    case inky_sup:start_link(State) of
+    ok = pe4kin:launch_bot(inky_telegram:bot(), unicode:characters_to_binary(Token),
+                           #{receiver => false}),
+    case inky_sup:start_link() of
         {ok, Pid} ->
             inky_lifecycle:started(),
             {ok, Pid};
@@ -34,5 +26,3 @@ prep_stop(State) ->
 
 stop(_State) ->
     ok.
-
-%% internal functions

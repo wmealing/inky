@@ -138,19 +138,10 @@ emit(Ident, State, Hint, Now) ->
 
 run_poll(Interval, Hosts) ->
     Timeout = min(Interval div 2, 30000),
-    Parent = self(),
-    {Pid, Ref} = spawn_monitor(fun() -> Parent ! {lan_result, self(), poll(Hosts)} end),
-    receive
-        {lan_result, Pid, Result} ->
-            erlang:demonitor(Ref, [flush]),
-            Result;
-        {'DOWN', Ref, process, Pid, Reason} ->
-            {error, {poll_crashed, Reason}}
-    after Timeout ->
-        exit(Pid, kill),
-        erlang:demonitor(Ref, [flush]),
-        receive {lan_result, Pid, _} -> ok after 0 -> ok end,
-        {error, {timeout, Timeout}}
+    case inky_task:run(fun() -> poll(Hosts) end, Timeout) of
+        {ok, Result} -> Result;
+        {error, timeout} -> {error, {timeout, Timeout}};
+        {error, {crashed, Reason}} -> {error, {poll_crashed, Reason}}
     end.
 
 %%--------------------------------------------------------------------

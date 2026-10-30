@@ -1,19 +1,13 @@
-%%%-------------------------------------------------------------------
-%%% @author Wade Mealing <wmealing@gmail.com>
-%%% @copyright (C) 2026, Wade Mealing
-%%% @doc
-%%%
-%%% @end
-%%% Created : 31 Jan 2026 by Wade Mealing <wmealing@gmail.com>
-%%%-------------------------------------------------------------------
 -module(inky).
+
+%% The Telegram side: owns the subscription to pe4kin's updates, watches the
+%% long poll (see check_polling/1), and routes each message from an allowed
+%% user to the first handler that answers it (see route/3).
 
 -behaviour(gen_server).
 
--include("bot.hrl").
-
 %% API
--export([start_link/1]).
+-export([start_link/0]).
 -export([poll_check/3, text_message/1]).  % pure, for tests
 
 %% gen_server callbacks
@@ -31,110 +25,31 @@
 
 %% poll_seen: {Key, SinceMs}, the long poll last seen and since when; see
 %% poll_check/3.
--record(inky_state, {bot_name, poll_ref, poll_timer, poll_seen, heartbeat_timer}).
+-record(inky_state, {bot_name, poll_timer, poll_seen}).
 
-%%%===================================================================
-%%% API
-%%%===================================================================
+start_link() ->
+    gen_server:start_link({local, ?SERVER}, ?MODULE, [], []).
 
-%%--------------------------------------------------------------------
-%% @doc
-%% Starts the server
-%% @end
-%%--------------------------------------------------------------------
--spec start_link(State :: #inky_state{}) -> {ok, Pid :: pid()} |
-          {error, Error :: {already_started, pid()}} |
-          {error, Error :: term()} |
-          ignore.
-start_link(State) ->
-    io:format("INKY START LINK~n"),
-    io:format("MODULE: ~p~n", [?MODULE]),
-    gen_server:start_link({local, ?SERVER}, ?MODULE, [State], []).
+%% Subscribing and starting the poll both happen here, with self(): split
+%% across inky_app and start_link they once caused two silent failures (a
+%% second start_http_poll refused, and the module name subscribed instead of
+%% the pid).
+init([]) ->
+    BotName = inky_telegram:bot(),
+    ok = pe4kin_receiver:subscribe(BotName, self()),
+    Timer = start_polling(BotName),
+    erlang:send_after(?POLL_HEARTBEAT_INTERVAL, self(), check_polling_health),
+    {ok, #inky_state{bot_name = BotName, poll_timer = Timer}}.
 
-%%%===================================================================
-%%% gen_server callbacks
-%%%===================================================================
-
-%%--------------------------------------------------------------------
-%% @private
-%% @doc
-%% Initializes the server
-%% @end
-%%--------------------------------------------------------------------
--spec init(Args :: term()) -> {ok, State :: term()} |
-          {ok, State :: term(), Timeout :: timeout()} |
-          {ok, State :: term(), hibernate} |
-          {stop, Reason :: term()} |
-          ignore.
-
-init([State]) ->
-    % Start polling
-    process_flag(trap_exit, true),
-    {auth_state,BotName, _Key} = State,
-    io:format("INIT: subscribing self ~p to bot ~p~n", [self(), BotName]),
-    SubResult = pe4kin_receiver:subscribe(BotName, self()),
-    io:format("INIT: subscribe result ~p~n", [SubResult]),
-    ok = SubResult,
-    {PollRef, Timer} = start_polling(BotName),
-    HeartbeatTimer = erlang:send_after(?POLL_HEARTBEAT_INTERVAL, self(), check_polling_health),
-
-    {ok, #inky_state{
-        bot_name = BotName,
-        poll_ref = PollRef,
-        poll_timer = Timer,
-        heartbeat_timer = HeartbeatTimer}}.
-
-
-%%--------------------------------------------------------------------
-%% @private
-%% @doc
-%% Handling call messages
-%% @end
-%%--------------------------------------------------------------------
--spec handle_call(Request :: term(), From :: {pid(), term()}, State :: term()) ->
-          {reply, Reply :: term(), NewState :: term()} |
-          {reply, Reply :: term(), NewState :: term(), Timeout :: timeout()} |
-          {reply, Reply :: term(), NewState :: term(), hibernate} |
-          {noreply, NewState :: term()} |
-          {noreply, NewState :: term(), Timeout :: timeout()} |
-          {noreply, NewState :: term(), hibernate} |
-          {stop, Reason :: term(), Reply :: term(), NewState :: term()} |
-          {stop, Reason :: term(), NewState :: term()}.
 handle_call(_Request, _From, State) ->
-    io:format("HANDLING CALL~n"),
-    Reply = ok,
-    {reply, Reply, State}.
+    {reply, {error, unknown_call}, State}.
 
-%%--------------------------------------------------------------------
-%% @private
-%% @doc
-%% Handling cast messages
-%% @end
-%%--------------------------------------------------------------------
--spec handle_cast(Request :: term(), State :: term()) ->
-          {noreply, NewState :: term()} |
-          {noreply, NewState :: term(), Timeout :: timeout()} |
-          {noreply, NewState :: term(), hibernate} |
-          {stop, Reason :: term(), NewState :: term()}.
 handle_cast(restart_polling_now, State) ->
     io:format("INFO: Restarting polling now (health check triggered)~n"),
     {noreply, do_restart_polling(State)};
 
-handle_cast(Request, State) ->
-    io:format("GOT MSG ~p~n",[Request]),
+handle_cast(_Request, State) ->
     {noreply, State}.
-
-%%--------------------------------------------------------------------
-%% @private
-%% @doc
-%% Handling all non call/cast messages
-%% @end
-%%--------------------------------------------------------------------
--spec handle_info(Info :: timeout() | term(), State :: term()) ->
-          {noreply, NewState :: term()} |
-          {noreply, NewState :: term(), Timeout :: timeout()} |
-          {noreply, NewState :: term(), hibernate} |
-          {stop, Reason :: normal | term(), NewState :: term()}.
 
 %% Watch pe4kin's long poll. No updates is no evidence of anything (nobody
 %% may have written); a getUpdates request outstanding for longer than
@@ -143,9 +58,8 @@ handle_cast(Request, State) ->
 %% pings an HTTP/2 connection by default (and pe4kin gives no way to ask),
 %% so pe4kin waited forever on a reply that could not come.
 handle_info(check_polling_health, State) ->
-    HeartbeatTimer = erlang:send_after(?POLL_HEARTBEAT_INTERVAL, self(), check_polling_health),
-    State1 = State#inky_state{heartbeat_timer = HeartbeatTimer},
-    {noreply, check_polling(State1)};
+    erlang:send_after(?POLL_HEARTBEAT_INTERVAL, self(), check_polling_health),
+    {noreply, check_polling(State)};
 
 handle_info(restart_polling, State) ->
     io:format("INFO: Retrying polling start after earlier failure~n"),
@@ -160,21 +74,13 @@ handle_info({pe4kin_update, _, Update}, State) ->
     case text_message(Update) of
         {ok, ChatId, Text, Username, Message} ->
             try
-                handle_message(ChatId, Text, Username, Message, State)
+                handle_message(ChatId, Text, Username, Message)
             catch
                 Class:Reason:Stack ->
                     io:format("ERROR: handling ~p from ~p: ~p:~p~n~p~n",
                               [Text, Username, Class, Reason, Stack]),
-                    case validate:for(Username) of
-                        true ->
-                            try pe4kin:send_message(State#inky_state.bot_name,
-                                    #{chat_id => ChatId,
-                                      text => <<"Sorry, that failed on my side (it's in the log).">>})
-                            catch _:_ -> ok
-                            end;
-                        _ ->
-                            ok
-                    end
+                    validate:for(Username) andalso
+                        inky_telegram:send(ChatId, <<"Sorry, that failed on my side (it's in the log).">>)
             end;
         ignore ->
             io:format("INFO: ignoring update that isn't a text message~n")
@@ -185,62 +91,58 @@ handle_info(Info, State) ->
     io:format("UNHANDLED INFO: ~p~n", [Info]),
     {noreply, State}.
 
-handle_message(ChatId, Text, Username, Message, State) ->
-    io:format("TEXT: ~p~n", [Text]),
-    io:format("USERNAME: ~p~n", [Username]),
-
-    IsValid = validate:for(Username),
-
-    case IsValid of
+handle_message(ChatId, Text, Username, Message) ->
+    io:format("TEXT: ~p from ~p~n", [Text, Username]),
+    case validate:for(Username) of
         true ->
-            %% Record what was said before acting on it. A cast, so it adds
-            %% nothing to the latency of a process that already blocks for
-            %% minutes inside ollama_worker:ask/2. Inside the `true' branch
-            %% deliberately: only allowlisted traffic is worth remembering.
-            fact_extractor:observe(
-                #{speaker => user,
-                  username => Username,
-                  chat_id => ChatId,
-                  text => Text,
-                  said_at => maps:get(<<"date">>, Message,
-                                      erlang:system_time(second))}),
-            case {is_help_command(Text), is_version_command(Text), is_reload_command(Text)} of
-                {true, _, _} ->
-                    {ok, _} = pe4kin:send_message(State#inky_state.bot_name,
-                        #{chat_id => ChatId, text => help:text()});
-                {_, true, _} ->
-                    {ok, _} = pe4kin:send_message(State#inky_state.bot_name,
-                        #{chat_id => ChatId,
-                          text => iolist_to_binary(["Version: ", inky_version:get()])});
-                {_, _, true} ->
-                    ReplyText = case reload:run() of
-                        {ok, Msg} -> Msg;
-                        {error, Msg} -> Msg
-                    end,
-                    {ok, _} = pe4kin:send_message(State#inky_state.bot_name,
-                        #{chat_id => ChatId, text => ReplyText});
-                _ ->
-                    %% Device ownership ("graviton belongs to athene") is
-                    %% matched here, not by the model: it writes state.
-                    case track_chat:handle(Text, Username) of
-                        {reply, OwnText} ->
-                            {ok, _} = pe4kin:send_message(State#inky_state.bot_name,
-                                #{chat_id => ChatId, text => OwnText});
-                        pass ->
-                            %% "run date -u": run it here, so the model
-                            %% can't skip the tool and invent output.
-                            case execute_tool:chat(Text) of
-                                {reply, Result} ->
-                                    ollama_worker:send_pre(State#inky_state.bot_name,
-                                                           ChatId, Result);
-                                pass ->
-                                    ok = ollama_worker:ask(ChatId, Text)
-                            end
-                    end
-            end;
-        _ ->
-            {ok, _} = pe4kin:send_message(State#inky_state.bot_name,
-                #{chat_id => ChatId, text => <<"NOT VALID USER - STOP SENDING MESSAGES HERE">>})
+            %% Recorded before acting on it; only allowed users' words are
+            %% worth remembering.
+            fact_extractor:observe(#{speaker => user, username => Username, chat_id => ChatId,
+                                     text => Text,
+                                     said_at => maps:get(<<"date">>, Message,
+                                                         erlang:system_time(second))}),
+            route(ChatId, Text, Username);
+        false ->
+            inky_telegram:send(ChatId, <<"NOT VALID USER - STOP SENDING MESSAGES HERE">>)
+    end.
+
+%% The handlers a message is offered to, in order; the first that doesn't
+%% `pass' answers it, and the model gets whatever none of them take. Fixed
+%% commands come first, then anything that changes state (which must not be
+%% left to the model: small models drop tool calls).
+%%
+%% A handler is fun(Text, Username) -> {reply, Text} | {reply_pre, Text} | pass.
+routes() ->
+    [fun command/2,
+     fun track_chat:handle/2,       %% "graviton belongs to athene"
+     fun run_command/2].            %% "run date -u", so the model can't invent output
+
+route(ChatId, Text, Username) ->
+    case first_answer(routes(), Text, Username) of
+        {reply, Reply} -> inky_telegram:send(ChatId, Reply);
+        {reply_pre, Reply} -> inky_telegram:send_pre(ChatId, Reply);
+        pass -> ollama_worker:ask(ChatId, Text)
+    end.
+
+first_answer([], _Text, _Username) -> pass;
+first_answer([Handler | Rest], Text, Username) ->
+    case Handler(Text, Username) of
+        pass -> first_answer(Rest, Text, Username);
+        Answer -> Answer
+    end.
+
+command(Text, _Username) ->
+    case {is_help_command(Text), is_version_command(Text), is_reload_command(Text)} of
+        {true, _, _} -> {reply, help:text()};
+        {_, true, _} -> {reply, iolist_to_binary(["Version: ", inky_version:get()])};
+        {_, _, true} -> {reply, element(2, reload:run())};
+        _ -> pass
+    end.
+
+run_command(Text, _Username) ->
+    case execute_tool:chat(Text) of
+        {reply, Result} -> {reply_pre, Result};
+        pass -> pass
     end.
 
 %% A plain text message, or `ignore' for everything else Telegram sends
@@ -255,30 +157,9 @@ text_message(#{<<"message">> := #{<<"chat">> := #{<<"id">> := ChatId},
     {ok, ChatId, Text, Username, Message};
 text_message(_) ->
     ignore.
-%%--------------------------------------------------------------------
-%% @private
-%% @doc
-%% This function is called by a gen_server when it is about to
-%% terminate. It should be the opposite of Module:init/1 and do any
-%% necessary cleaning up. When it returns, the gen_server terminates
-%% with Reason. The return value is ignored.
-%% @end
-%%--------------------------------------------------------------------
--spec terminate(Reason :: normal | shutdown | {shutdown, term()} | term(),
-                State :: term()) -> any().
 terminate(_Reason, _State) ->
     ok.
 
-%%--------------------------------------------------------------------
-%% @private
-%% @doc
-%% Convert process state when code is changed
-%% @end
-%%--------------------------------------------------------------------
--spec code_change(OldVsn :: term() | {down, term()},
-                  State :: term(),
-                  Extra :: term()) -> {ok, NewState :: term()} |
-          {error, Reason :: term()}.
 code_change(_OldVsn, State, _Extra) ->
     {ok, State}.
 
@@ -286,13 +167,6 @@ code_change(_OldVsn, State, _Extra) ->
 %%% Internal functions
 %%%===================================================================
 
-%% Recognizes an explicit "execute: <path> [args...]" message and pulls
-%% out the file to run plus its whitespace-separated arguments. Handled
-%% here (before the message ever reaches Ollama) rather than left to the
-%% model's tool-calling, since small local models are unreliable at
-%% translating free text into exact tool arguments -- this gives a
-%% deterministic, directly-invoked path that's still gated by the same
-%% username allowlist as everything else.
 %% Recognizes "/reload" (with or without a trailing "@botname" as
 %% Telegram appends in group chats), ignoring surrounding whitespace and
 %% case.
@@ -317,40 +191,30 @@ is_reload_command(Text) ->
         _ -> false
     end.
 
-%% Cancel any pending retry timer, then attempt to (re)start polling.
-%% Used both by the health-check-triggered restart and by the
-%% retry-after-failure path, so a dead connection actually recovers
-%% instead of just being logged.
-%%
-%% pe4kin refuses start_http_poll while it thinks it is already polling
-%% (`{error, bad_request, _}'), so stop first: that also cancels the stuck
-%% request and closes its connection, and the next start opens a new one.
+%% For the watchdog and the retry after a failed start: stopping cancels
+%% the stuck request and closes its connection; the start opens a new one.
 do_restart_polling(State) ->
     case State#inky_state.poll_timer of
         undefined -> ok;
         Timer -> erlang:cancel_timer(Timer)
     end,
-    BotName = State#inky_state.bot_name,
-    try pe4kin_receiver:stop_http_poll(BotName) catch _:_ -> ok end,
-    {PollRef, NewTimer} = start_polling(BotName, next_offset()),
-    State#inky_state{poll_ref = PollRef, poll_timer = NewTimer, poll_seen = undefined}.
+    State#inky_state{poll_timer = start_polling(State#inky_state.bot_name), poll_seen = undefined}.
 
+%% (Re)start the long poll; returns a retry timer if that failed. Any poll
+%% already running is stopped first -- pe4kin refuses to start one while it
+%% thinks it is polling (`{error, bad_request, _}'), which is the case when
+%% only this process restarted -- and it resumes after the last update seen.
 start_polling(BotName) ->
-    start_polling(BotName, #{}).
-
-%% Start polling and return reference + timer
-%% The timer will trigger a restart if polling fails
-start_polling(BotName, Offset) ->
+    try pe4kin_receiver:stop_http_poll(BotName) catch _:_ -> ok end,
     io:format("INFO: Starting HTTP polling for ~p~n", [BotName]),
-    Opts = maps:merge(#{limit => 100, timeout => ?POLL_LONGPOLL_TIMEOUT}, Offset),
+    Opts = maps:merge(#{limit => 100, timeout => ?POLL_LONGPOLL_TIMEOUT}, next_offset()),
     case try pe4kin_receiver:start_http_poll(BotName, Opts) catch C:R -> {C, R} end of
         ok ->
             io:format("INFO: Polling started~n"),
-            {ok, undefined};
+            undefined;
         Other ->
             io:format("ERROR: Failed to start polling: ~p~n", [Other]),
-            Timer = erlang:send_after(?POLL_RESTART_DELAY, self(), restart_polling),
-            {undefined, Timer}
+            erlang:send_after(?POLL_RESTART_DELAY, self(), restart_polling)
     end.
 
 %% Carry on after the last update pe4kin already has: Telegram would resend
@@ -364,7 +228,6 @@ next_offset() ->
 check_polling(State) ->
     case receiver_state() of
         {ok, Receiver} ->
-            ensure_subscribed(State#inky_state.bot_name, Receiver),
             Now = erlang:monotonic_time(millisecond),
             case poll_check(Receiver, State#inky_state.poll_seen, Now) of
                 {ok, Seen} ->
@@ -395,17 +258,6 @@ poll_check(Receiver, Seen, Now) ->
         {Key, Since} when Now - Since > ?POLL_STALL -> {stalled, Now - Since};
         {Key, Since} -> {ok, {Key, Since}};
         _ -> {ok, {Key, Now}}
-    end.
-
-%% pe4kin forgets its subscribers when it restarts (an assertion in
-%% push_updates/2 can crash it), and then nothing reaches us at all.
-ensure_subscribed(BotName, #{subscribers := Subs}) ->
-    case maps:is_key(self(), Subs) of
-        true ->
-            ok;
-        false ->
-            io:format("WARNING: no longer subscribed to pe4kin, resubscribing~n"),
-            pe4kin_receiver:subscribe(BotName, self())
     end.
 
 %% pe4kin_receiver has no status call, so read its #state{} (pe4kin 0.2.5).

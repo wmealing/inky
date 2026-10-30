@@ -101,10 +101,7 @@ cfg(Section) ->
     cfg(Section, undefined).
 
 cfg(Section, Default) ->
-    case application:get_env(inky, track) of
-        {ok, Props} when is_list(Props) -> proplists:get_value(Section, Props, Default);
-        _ -> Default
-    end.
+    inky_env:get([track, Section], Default).
 
 %% Inference tunables: track_infer:defaults/0 overlaid with sys.config, plus
 %% the configured zones in the shape track_infer wants. Re-read on every call

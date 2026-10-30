@@ -122,10 +122,7 @@ load_alerts(_, _) -> [].
 %% --- config ---
 
 cfg(Key, Default) ->
-    case application:get_env(inky, host_sensor) of
-        {ok, Props} when is_list(Props) -> proplists:get_value(Key, Props, Default);
-        _ -> Default
-    end.
+    inky_env:get([host_sensor, Key], Default).
 
 %% Mounts land in a shell command, so refuse anything with quoting in it
 %% rather than trying to escape it.

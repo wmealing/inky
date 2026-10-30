@@ -128,25 +128,10 @@ apply_read(State, Other) ->
 %% permanently blocking this server.
 do_read(#state{mod = Mod, sensor_state = SensorState}) ->
     Timeout = read_timeout(Mod),
-    Parent = self(),
-    {Pid, Ref} = spawn_monitor(
-                   fun() ->
-                       Result = try Mod:read(SensorState)
-                                catch C:E:St -> {error, {C, E, St}}
-                                end,
-                       Parent ! {read_result, self(), Result}
-                   end),
-    receive
-        {read_result, Pid, Result} ->
-            erlang:demonitor(Ref, [flush]),
-            Result;
-        {'DOWN', Ref, process, Pid, Reason} ->
-            {error, {sensor_crashed, Reason}}
-    after Timeout ->
-        exit(Pid, kill),
-        erlang:demonitor(Ref, [flush]),
-        receive {read_result, Pid, _} -> ok after 0 -> ok end,
-        {error, {timeout, Timeout}}
+    case inky_task:run(fun() -> Mod:read(SensorState) end, Timeout) of
+        {ok, Result} -> Result;
+        {error, timeout} -> {error, {timeout, Timeout}};
+        {error, {crashed, Reason}} -> {error, {sensor_crashed, Reason}}
     end.
 
 read_timeout(Mod) ->

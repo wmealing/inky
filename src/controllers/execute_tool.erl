@@ -37,11 +37,9 @@ name() -> <<"execute_file">>.
 matches(Content) ->
     Verbs = [<<"run">>, <<"execute">>, <<"launch">>],
     Nouns = [<<"file">>, <<"script">>, <<"program">>, <<"command">>],
-    (has_any(Content, Verbs) andalso has_any(Content, Nouns))
+    (inky_tool:mentions(Content, Verbs) andalso inky_tool:mentions(Content, Nouns))
         orelse re:run(Content, "^\\s*(run|execute|launch)\\s+\\S") =/= nomatch.
 
-has_any(Content, Words) ->
-    lists:any(fun(W) -> binary:match(Content, W) =/= nomatch end, Words).
 
 description() -> <<"Runs commands on this machine.">>.
 

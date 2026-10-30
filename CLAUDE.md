@@ -66,8 +66,9 @@ another model) at `http://localhost:11434`.
 and track sources are discovered from the app's module list, so a module's folder is
 purely for people:
 
-- `src/core/`: the bot, `ollama_worker`, app/supervisor, `message_user`, `inky_files`,
-  `inky_fmt`, lifecycle/version, `validate`, `reload`.
+- `src/core/`: the bot, `ollama_worker`, `inky_split`, app/supervisor, `message_user`,
+  the shared APIs (`inky_telegram`, `inky_env`, `inky_task`, `ollama`, `inky_plugins`),
+  `inky_files`, `inky_fmt`, lifecycle/version, `validate`, `reload`.
 - `src/sensors/`: the `inky_sensor` behaviour, its server/supervisor, `host_sensor`,
   `beam_sensor`.
 - `src/tools/`: read-only things the model can call (`inky_tool`): `inky_tools`,
@@ -81,29 +82,22 @@ purely for people:
 
 ## Architecture
 
-**Supervision tree** (`inky_sup`): one supervisor with two permanent workers —
-- `inky` — the gen_server owning the Telegram bot session.
-- `ollama_worker` — the gen_server owning the Ollama HTTP client and conversation history.
+**Supervision tree** (`inky_sup`, one_for_one): children start in order and stop in
+reverse, each after everything it calls: `message_user`, `ollama_worker`,
+`smartthings_auth`, `fact_sup`, `track_sup`, a `telegram` group (rest_for_one:
+`pe4kin_receiver`, the long poll, then `inky`, subscribed to it), and last
+`inky_sensor_sup`: beam_sensor watches inky and would otherwise alert "inky is not
+running" on every boot. Each subsystem supervisor has its own restart budget, so a
+crash-looping sensor or source can't exhaust the top one. If the receiver dies,
+inky restarts after it and subscribes and polls afresh; if only inky dies, the receiver
+is left alone. `pe4kin:launch_bot/3` is called with `receiver => false` in
+`inky_app:start/2`, only to register the token: with a receiver it would start one
+linked to the caller and unsupervised.
 
-**Startup path**: `inky_app:start/2` reads `name`/`token` from app env, builds an
-`#auth_state{}`, calls `pe4kin:launch_bot/3` directly (before the supervisor starts),
-then starts `inky_sup`, which starts `inky`. `inky:init/1` is the single place that both
-subscribes to updates (`pe4kin_receiver:subscribe(BotName, self())`) and starts polling
-(`start_polling/1`) — this used to be split across `inky_app:start/2` and `inky:start_link/1`
-as well, which caused two real bugs, now fixed:
-- `pe4kin_receiver:start_http_poll/2` was called once in `inky_app:start/2` and again in
-  `inky:init/1`; the second call hit `pe4kin_receiver`'s internal state guard and returned
-  `{error, bad_request, ...}`, which `inky:start_polling/1` logged as "Polling started
-  successfully" since it only distinguishes `{'EXIT', _}` from everything else.
-- `inky:start_link/1` used to call `pe4kin_receiver:subscribe(Name, ?MODULE)` — passing
-  the *module atom* `inky`, not a pid, and before the process was even registered.
-  `pe4kin_receiver:subscribe/2` monitors its argument as a pid; monitoring an unregistered
-  name delivers an immediate `noproc` DOWN message, which `pe4kin_receiver` treated as the
-  subscriber dying and silently dropped it — so updates polled successfully but were never
-  delivered to `inky`, and no message-handling logs (`TEXT:`, `USERNAME:`) ever appeared.
-
-If startup/reconnect logic is touched again, keep subscribe+poll-start both inside
-`init/1`, using `self()`.
+`inky:init/1` subscribes (`self()`, never the module name: pe4kin monitors a pid, and
+an unregistered name is an instant `noproc`) and starts polling. Starting polling
+always stops any existing poll first (pe4kin refuses a start while it thinks it is
+polling) and resumes after the last update id.
 
 **Start/stop notices** (`inky_lifecycle`): `inky_app:start/2` sends a start message
 once `inky_sup` is up. `inky_app:prep_stop/1` sends "shutting down" with
@@ -116,13 +110,39 @@ the version from `inky_version`: `make deploy` writes `priv/version` (deploy tim
 git commit, ", modified" if uncommitted), read once at start into a persistent_term.
 `inky.erl` answers `/version` with it directly; `make version` asks the running node.
 
-**Message flow**: pe4kin delivers `{pe4kin_update, _, Update}` to `inky` (the gen_server
-subscribed to updates). `inky` pulls chat id / text / username out of the raw Telegram
-map, calls `validate:for/1` to gate on username (currently hardcoded to allow only
-`<<"wmealing">>`), then calls `ollama_worker:ask/1` synchronously and replies via
-`pe4kin:send_message/2`. There's no per-chat state — `ollama_worker` keeps a single
-shared conversation `history` for the whole bot, and `ask/1` blocks the caller (30s
-timeout).
+**Message flow**: pe4kin delivers `{pe4kin_update, _, Update}` to `inky`.
+`inky:text_message/1` takes plain text messages and skips everything else (edits,
+photos, `my_chat_member`); a failure handling one is logged, never a crash, because
+the updates behind it are already in inky's mailbox. `validate:for/1` checks the
+username against the `allowed_users` setting. Then `inky:route/3` offers the message
+to an ordered list of handlers (`routes/0`: fixed commands, `track_chat`, "run X"),
+each `fun(Text, User) -> {reply, T} | {reply_pre, T} | pass`; the first that answers
+wins, and `ollama_worker:ask/2` gets the rest. **Add a command by adding a handler to
+`routes/0`.**
+
+`ollama_worker:ask/2` is a cast: the answer goes to Telegram from the worker, so inky
+never waits on the model and keeps watching its connection. One shared conversation,
+capped at the system prompt plus the newest 40 messages (past the context window
+Ollama drops the oldest, the system prompt first). Each tool call runs under
+`inky_task:run/2` (60s), so a crashing or hanging tool is a failed result, not a dead
+worker; anything else that fails while answering is apologised for and the history
+kept as it was.
+
+**Shared APIs** (use these rather than re-rolling them):
+- `inky_telegram`: `send/2`, `send_pre/2` (monospace, split under Telegram's cap),
+  `owner/0` (`owner_chat_id` setting), `bot/0`. Never raises. Unprompted messages go
+  via `message_user:send/1` (async, ordered).
+- `inky_env:get([section, key, ...], Default)`: settings through nested
+  proplists/maps, read fresh each call; `undefined` counts as unset.
+- `inky_task:run(Fun, TimeoutMs)`: run in a monitored process, `{ok, V}` or
+  `{error, timeout | {crashed, _}}`, nothing left in the mailbox.
+- `ollama`: `json(Messages, Schema, Opts)` for structured replies, `stream/2` for
+  chat; `url/0`, `model/0` from the `ollama` setting.
+- `inky_tool:mentions(Content, Words)` for `matches/1`, and
+  `inky_tool:function(Name, Description, #{arg => {Type, Desc}}, Required)` for
+  `schema/0`.
+- `inky_plugins:implementing(Behaviour)`: how tools, controllers, sensors and track
+  sources are discovered.
 
 **Ollama tool-calling loop** (`ollama_worker:process_interaction/3`): posts the
 history plus the schemas of tools whose `matches/1` hits the message to `/api/chat`.
@@ -342,16 +362,15 @@ has been, for over `?POLL_STALL` (90s; Telegram answers within the 60s long-poll
 timeout even when idle). The decision is the pure `inky:poll_check/3`. Restarting
 means `stop_http_poll` then `start_http_poll` with `offset` = last update id + 1:
 pe4kin refuses a start while it thinks it's polling (`{error, bad_request, _}`), and
-crashes on a repeated update id. It also resubscribes if pe4kin restarted and forgot
-us. Why: in Oct 2026 the connection died silently (gun never pings HTTP/2 by default,
+crashes on a repeated update id. (A restarted receiver is handled by the supervisor:
+see *Supervision tree*.) Why: in Oct 2026 the connection died silently (gun never pings HTTP/2 by default,
 and pe4kin hardcodes its `gun:open` options) and the bot was deaf for four days while
 the old check logged "restarting" every minute and achieved nothing.
 
-**Two identical record definitions**: `#auth_state{}` is defined in both `include/bot.hrl`
-and `include/records.hrl`. `bot.hrl` also defines `#bot_message{}` (currently unused). Check
-which header a module includes before assuming both are kept in sync.
-
 ## Known rough edges worth flagging if touched
 
-- Access control (`validate:for/1`) is a hardcoded single-username allowlist, not
-  config-driven.
+- Logging is `io:format` throughout (journald captures stdout). Moving to `logger`
+  would give levels and metadata, but changes every log line people grep for.
+- `fact_rules` resolves a weekday against the *future* even for past tense ("I fixed
+  the pump on Tuesday", said on a Saturday, becomes the coming Tuesday), and stores
+  questions and greetings ("what is the weather?", "hello") as facts.

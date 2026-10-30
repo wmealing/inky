@@ -29,10 +29,8 @@ matches(Content) ->
              <<"check">>, <<"list">>, <<"ls ">>, <<"refactor">>, <<"explain">>],
     Nouns = [<<"file">>, <<"contents">>, <<"code">>, <<"source">>, <<"directory">>,
              <<"folder">>, <<"src">>, <<".erl">>, <<".md">>, <<".config">>, <<"module">>],
-    (has_any(Content, Verbs) andalso has_any(Content, Nouns)) orelse looks_like_path(Content).
+    (inky_tool:mentions(Content, Verbs) andalso inky_tool:mentions(Content, Nouns)) orelse looks_like_path(Content).
 
-has_any(Content, Words) ->
-    lists:any(fun(W) -> binary:match(Content, W) =/= nomatch end, Words).
 
 %% A token with a slash and a letter on each side, or a known extension:
 %% "src/track_tool.erl", "~/inky-work/notes". Not "1/2 cup".
@@ -50,28 +48,16 @@ interpret_instruction() ->
       "you were shown.">>.
 
 schema() ->
-    #{<<"type">> => <<"function">>,
-      <<"function">> => #{
-        <<"name">> => name(),
-        <<"description">> =>
-            iolist_to_binary(
-              ["Read a file, list a directory, or read every file matching a glob like "
-               "src/track*. Relative paths are inside ", hd(inky_files:roots(read) ++ ["?"]),
-               ". Allowed directories: ", lists:join(", ", inky_files:roots(read)), "."]),
-        <<"parameters">> => #{
-            <<"type">> => <<"object">>,
-            <<"properties">> => #{
-                <<"path">> => #{<<"type">> => <<"string">>,
-                                <<"description">> => <<"File, directory or glob">>},
-                <<"show">> => #{<<"type">> => <<"boolean">>,
-                                <<"description">> =>
-                                    <<"true to show the user the file exactly as it is. "
-                                      "false (default) when you need to read it to answer "
-                                      "a question about it.">>}
-            },
-            <<"required">> => [<<"path">>]
-        }
-      }}.
+    Roots = inky_files:roots(read),
+    inky_tool:function(
+      name(),
+      iolist_to_binary(["Read a file, list a directory, or read every file matching a glob like "
+                        "src/track*. Relative paths are inside ", hd(Roots ++ ["?"]),
+                        ". Allowed directories: ", lists:join(", ", Roots), "."]),
+      #{path => {string, <<"File, directory or glob">>},
+        show => {boolean, <<"true to show the user the file exactly as it is. false (default) "
+                            "when you need to read it to answer a question about it.">>}},
+      [path]).
 
 dispatch(#{<<"path">> := Path} = Args) ->
     Text = iolist_to_binary(read(Path)),
