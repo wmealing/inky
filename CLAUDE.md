@@ -363,7 +363,11 @@ scope `track`, then `track_store`, then `track_engine`, then `track_source_sup`.
   device vanishes at once). The decisions are the pure `step/4` and `probed/4`. Not
   persisted: phones unseen at start are `gone` and silent.
 - `device_tool` (`list_devices`) is the inventory: every known device, online or not,
-  with owner, IP, MAC and last seen, as a monospace table (online first). `where_is`
+  with owner, IP and last seen, as a monospace table (online first). Lines are kept
+  within 50 characters, because Telegram Desktop wraps wider code blocks and the
+  columns fall apart; so no MAC column (unnamed devices are listed by it), short
+  times, and long names cut with "…". Any other `{preformatted, _}` table has the same
+  limit. `where_is`
   is the "who's home" summary by owner and folds unowned devices into a count, so
   "list all devices" / "what's on the network" need this one. The plain requests ("list
   all devices", "show networked devices", `/devices`) are answered by

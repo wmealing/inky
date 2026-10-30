@@ -9,21 +9,29 @@ row(Name, Owner, Online, Seen) ->
       online => Online, seen => Seen}.
 
 table_test() ->
-    T = device_tool:table([row(<<"Old phone">>, <<"-">>, false, ?NOW - 3 * 86400),
+    T = device_tool:table([row(<<"Old phone">>, <<"-">>, false, ?NOW - 3 * 86400 - 7200),
                            row(<<"Graviton">>, <<"Wade">>, true, ?NOW),
                            row(<<"Ghost">>, <<"-">>, false, undefined),
                            row(<<"Mac">>, <<"Wade">>, false, ?NOW - 600)], ?NOW),
     [Summary, <<>>, Header | Lines] = binary:split(T, <<"\n">>, [global]),
-    ?assertEqual(<<"4 devices known, 1 online now.">>, Summary),
+    ?assertEqual(<<"4 devices, 1 online now.">>, Summary),
     ?assertMatch(<<"Device ", _/binary>>, Header),
     %% Online first, then most recently seen, never-seen last.
     ?assertEqual([<<"Graviton">>, <<"Mac">>, <<"Old">>, <<"Ghost">>],
                  [hd(binary:split(L, <<" ">>)) || L <- Lines]),
-    ?assertMatch({match, _}, re:run(hd(Lines), "online now$")),
-    ?assertMatch({match, _}, re:run(lists:last(Lines), "never$")),
+    ?assertEqual([<<"now">>, <<"10m">>, <<"3d 2h">>, <<"never">>],
+                 [lists:last(binary:split(L, <<"  ">>, [global, trim_all])) || L <- Lines]),
     %% Columns line up: every row puts the IP at the same offset.
     Offsets = [element(1, binary:match(L, <<"192.168.1.9">>)) || L <- Lines],
     ?assertEqual(1, length(lists:usort(Offsets))).
+
+%% Telegram wraps wider monospace lines, which breaks the columns.
+fits_telegram_test() ->
+    Long = row(<<"Nest-Doorbell-Battery-Living-Room-Upstairs">>, <<"Athene">>, false, ?NOW - 777777),
+    T = device_tool:table([Long, row(<<"Mac">>, <<"Wade">>, true, ?NOW)], ?NOW),
+    Lines = binary:split(T, <<"\n">>, [global]),
+    ?assert(lists:max([string:length(L) || L <- Lines]) =< 50),
+    ?assertMatch({match, _}, re:run(T, <<"Nest-Doorbell-Battery-\x{2026}"/utf8>>, [unicode])).
 
 empty_test() ->
     ?assertEqual(<<"No devices are being tracked yet.">>, device_tool:table([], ?NOW)).

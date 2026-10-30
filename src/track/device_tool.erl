@@ -8,6 +8,12 @@
 %% address and when it was last seen, online ones first. Sent as-is in a
 %% monospace block (preformatted) so the columns line up.
 %%
+%% Telegram wraps a monospace line wider than about 52 characters (Telegram
+%% Desktop's code-block width), which breaks the columns, so every line is
+%% kept within ?MAX_WIDTH: the MAC is left out (unnamed devices are listed
+%% by it anyway, and "where is <device>" shows it), times are short, and
+%% device names are cut to fit.
+%%
 %% The plain requests for the list ("list all devices", "show networked
 %% devices") are answered by handle/2 in inky:routes/0, before the model,
 %% so they always work; the tool covers other wordings.
@@ -20,6 +26,9 @@
 -export([handle/2, is_list_request/1]).
 %% Pure, for tests.
 -export([table/2]).
+
+-define(MAX_WIDTH, 50).
+-define(GAP, "  ").
 
 name() -> <<"list_devices">>.
 
@@ -97,25 +106,48 @@ table([], _Now) ->
     <<"No devices are being tracked yet.">>;
 table(Rows, Now) ->
     Sorted = lists:sort(fun(A, B) -> key(A) =< key(B) end, Rows),
-    Cells = [[<<"Device">>, <<"Owner">>, <<"IP">>, <<"MAC">>, <<"Seen">>]
-             | [[text(N), text(O), text(I), text(M), seen(R, Now)]
-                || #{name := N, owner := O, ip := I, mac := M} = R <- Sorted]],
-    Widths = [lists:max([string:length(C) || C <- Col]) || Col <- transpose(Cells)],
+    Body = [[text(N), text(O), text(I), seen(R, Now)]
+            || #{name := N, owner := O, ip := I} = R <- Sorted],
+    Header = [<<"Device">>, <<"Owner">>, <<"IP">>, <<"Seen">>],
+    [NameW0 | Others] = [lists:max([string:length(C) || C <- Col])
+                         || Col <- transpose([Header | Body])],
+    %% The name column gets whatever the others leave, down to 10.
+    NameW = max(10, min(NameW0, ?MAX_WIDTH - lists:sum(Others) - length(Others) * length(?GAP))),
+    Widths = [NameW | Others],
     Online = length([R || #{online := true} = R <- Rows]),
-    iolist_to_binary(
-      [integer_to_list(length(Rows)), " devices known, ", integer_to_list(Online), " online now.\n\n",
-       lists:join("\n", [string:trim(lists:join("  ", [string:pad(C, W) || {C, W} <- lists:zip(Line, Widths)]),
-                                     trailing)
-                         || Line <- Cells])]).
+    %% Character data, not an iolist: a cut name holds U+2026 as a code point.
+    unicode:characters_to_binary(
+      [integer_to_list(length(Rows)), " devices, ", integer_to_list(Online), " online now.\n\n",
+       lists:join("\n", [line([fit(Name, NameW) | Rest], Widths) || [Name | Rest] <- [Header | Body]])]).
+
+line(Cells, Widths) ->
+    string:trim(lists:join(?GAP, [string:pad(C, W) || {C, W} <- lists:zip(Cells, Widths)]),
+                trailing).
+
+%% Cut to Width characters, marking the cut.
+fit(Text, Width) ->
+    case string:length(Text) =< Width of
+        true -> Text;
+        false -> [string:slice(Text, 0, Width - 1), <<"\x{2026}"/utf8>>]
+    end.
 
 %% Online first, then most recently seen, never-seen last.
 key(#{online := true, name := N}) -> {0, 0, text(N)};
 key(#{seen := undefined, name := N}) -> {2, 0, text(N)};
 key(#{seen := S, name := N}) -> {1, -S, text(N)}.
 
-seen(#{online := true}, _Now) -> <<"online now">>;
+seen(#{online := true}, _Now) -> <<"now">>;
 seen(#{seen := undefined}, _Now) -> <<"never">>;
-seen(#{seen := S}, Now) -> iolist_to_binary([inky_fmt:duration(Now - S), " ago"]).
+seen(#{seen := S}, Now) -> ago(max(0, Now - S)).
+
+%% The two largest units: "15m", "3h 5m", "2d 22h".
+ago(S) when S < 60 -> <<"<1m">>;
+ago(S) when S < 3600 -> iolist_to_binary([integer_to_list(S div 60), "m"]);
+ago(S) when S < 86400 -> two(S div 3600, "h", S rem 3600 div 60, "m");
+ago(S) -> two(S div 86400, "d", S rem 86400 div 3600, "h").
+
+two(A, UA, 0, _UB) -> iolist_to_binary([integer_to_list(A), UA]);
+two(A, UA, B, UB) -> iolist_to_binary([integer_to_list(A), UA, " ", integer_to_list(B), UB]).
 
 text(undefined) -> <<"-">>;
 text(A) when is_atom(A) -> atom_to_binary(A);
