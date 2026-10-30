@@ -34,6 +34,8 @@ controller_lines() ->
 command_lines() ->
     [<<"/version -- the build I'm running">>,
      <<"/reload -- re-read configuration">>,
+     <<"\"remind me to X at 7pm\" (or in 20 minutes, tomorrow, on friday at 9am), "
+       "\"reminders\", \"cancel reminder 3\" -- reminders">>,
      <<"/owners -- who owns which device">>,
      <<"\"where is X\", \"X belongs to Y\", \"I am <name>\" -- device ownership">>,
      <<"/help -- this message">>].

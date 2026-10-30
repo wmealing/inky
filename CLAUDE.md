@@ -75,7 +75,7 @@ purely for people:
   `read_file_tool`, `weather_tool`, `sensor_tool`.
 - `src/controllers/`: things that change the world (`inky_controller`):
   `inky_controllers`, `execute_tool`, `write_file_tool`.
-- `src/track/`, `src/fact/`, `src/samsung/`: whole features. Each keeps its own
+- `src/track/`, `src/fact/`, `src/samsung/`, `src/reminder/`: whole features. Each keeps its own
   sensor and tool/controller (`track_sensor`, `fact_tool`, `samsung_sensor`,
   `samsung_controller`, ...) with it rather than in the folders above.
 - `include/`: all `.hrl` files.
@@ -115,8 +115,8 @@ git commit, ", modified" if uncommitted), read once at start into a persistent_t
 photos, `my_chat_member`); a failure handling one is logged, never a crash, because
 the updates behind it are already in inky's mailbox. `validate:for/1` checks the
 username against the `allowed_users` setting. Then `inky:route/3` offers the message
-to an ordered list of handlers (`routes/0`: fixed commands, `track_chat`, "run X"),
-each `fun(Text, User) -> {reply, T} | {reply_pre, T} | pass`; the first that answers
+to an ordered list of handlers (`routes/0`: fixed commands, reminders, `track_chat`,
+"run X"), each `fun(Text, #{chat, user}) -> {reply, T} | {reply_pre, T} | pass`; the first that answers
 wins, and `ollama_worker:ask/2` gets the rest. **Add a command by adding a handler to
 `routes/0`.**
 
@@ -179,6 +179,18 @@ next message, which carries it out (`perform/1`) if it's a yes and drops it othe
 shell syntax; `write_file` confirms overwriting an existing file. Every action carried
 out is logged, one line each, to `data/controllers.log` (`controller_log` app env).
 Hardware control (lights, the Samsung appliances below) belongs here.
+
+**Reminders** (`src/reminder/`): "remind me to X tomorrow at 7pm" / "remind me in 20
+minutes to X", "reminders", "cancel reminder 3" / "cancel the oven reminder". Handled
+by `reminder:handle/2` in `inky:routes/0`, before the model: they write state, and a
+small model would say "sure!" and do nothing. A "remind me" whose time can't be read
+gets a "when?" reply, never the model. `reminder_time:parse/2` reads times *forwards*
+("at 7pm" is the next 7pm; a day alone is 9am; "today at 7am" after 7am is an error, not
+tomorrow); `fact_time` reads them for past events and is not reused. `reminder_server`
+(a permanent child of `inky_sup`) keeps them in DETS (`data/reminders.dets`), sets one
+timer for the soonest, deletes a reminder only once Telegram has it (a failed send
+retries a minute later), and sends anything that fell due while inky was down at
+start, marked late. Reminders are per chat.
 
 **Samsung appliances (SmartThings)** (`src/samsung/`): the washer/dryer, read as a
 sensor and driven as a controller, all through the SmartThings cloud REST API.

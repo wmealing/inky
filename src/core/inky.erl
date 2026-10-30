@@ -101,7 +101,7 @@ handle_message(ChatId, Text, Username, Message) ->
                                      text => Text,
                                      said_at => maps:get(<<"date">>, Message,
                                                          erlang:system_time(second))}),
-            route(ChatId, Text, Username);
+            route(Text, #{chat => ChatId, user => Username});
         false ->
             inky_telegram:send(ChatId, <<"NOT VALID USER - STOP SENDING MESSAGES HERE">>)
     end.
@@ -111,27 +111,29 @@ handle_message(ChatId, Text, Username, Message) ->
 %% commands come first, then anything that changes state (which must not be
 %% left to the model: small models drop tool calls).
 %%
-%% A handler is fun(Text, Username) -> {reply, Text} | {reply_pre, Text} | pass.
+%% A handler is fun(Text, Ctx) -> {reply, Text} | {reply_pre, Text} | pass,
+%% where Ctx is #{chat := ChatId, user := Username}.
 routes() ->
     [fun command/2,
-     fun track_chat:handle/2,       %% "graviton belongs to athene"
+     fun reminder:handle/2,                                    %% "remind me to ..."
+     fun(T, #{user := U}) -> track_chat:handle(T, U) end,    %% "graviton belongs to athene"
      fun run_command/2].            %% "run date -u", so the model can't invent output
 
-route(ChatId, Text, Username) ->
-    case first_answer(routes(), Text, Username) of
+route(Text, #{chat := ChatId} = Ctx) ->
+    case first_answer(routes(), Text, Ctx) of
         {reply, Reply} -> inky_telegram:send(ChatId, Reply);
         {reply_pre, Reply} -> inky_telegram:send_pre(ChatId, Reply);
         pass -> ollama_worker:ask(ChatId, Text)
     end.
 
-first_answer([], _Text, _Username) -> pass;
-first_answer([Handler | Rest], Text, Username) ->
-    case Handler(Text, Username) of
-        pass -> first_answer(Rest, Text, Username);
+first_answer([], _Text, _Ctx) -> pass;
+first_answer([Handler | Rest], Text, Ctx) ->
+    case Handler(Text, Ctx) of
+        pass -> first_answer(Rest, Text, Ctx);
         Answer -> Answer
     end.
 
-command(Text, _Username) ->
+command(Text, _Ctx) ->
     case {is_help_command(Text), is_version_command(Text), is_reload_command(Text)} of
         {true, _, _} -> {reply, help:text()};
         {_, true, _} -> {reply, iolist_to_binary(["Version: ", inky_version:get()])};
@@ -139,7 +141,7 @@ command(Text, _Username) ->
         _ -> pass
     end.
 
-run_command(Text, _Username) ->
+run_command(Text, _Ctx) ->
     case execute_tool:chat(Text) of
         {reply, Result} -> {reply_pre, Result};
         pass -> pass
