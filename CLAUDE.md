@@ -20,7 +20,9 @@ rebar3 eunit            # tests (test/: tracking inference, validation, ARP pars
 
 There is no linter or CI configured yet.
 
-Deploying to the NUC: `make deploy` from the Mac. See `Makefile.md`. The bot's
+Deploying to the NUC: `make deploy` from the Mac. See `Makefile.md`. The NUC's Wi-Fi
+is a flaky USB MT7601U dongle; `systemd/net-watchdog.sh` (a root system service,
+`make install-netwatch`) reloads its driver when the router stops answering ping. The bot's
 systemd user unit is tracked in `systemd/inky.service` and installed by every deploy,
 so edit it there rather than on the NUC.
 
@@ -307,15 +309,29 @@ scope `track`, then `track_store`, then `track_engine`, then `track_source_sup`.
   are there and unit-tested). On a macro/room change it closes and opens a
   `track_stay` and sends `{track, {device, Id}, Event}` to `pg` group `track_events`.
   A 15s tick re-infers everything, because staleness changes state too.
+- `track_away` tells the user "X has left" / "X is back" for each `phone` owned by a
+  `person` (so chat must have tagged it: "Graviton is my phone"). A phone home and
+  unseen for `after_s` (300) is pinged every 2s for `probe_s` (60): any reply keeps it
+  home and is fed back as `{lan, up}`; none means left. The probe pings the router
+  too, and says nothing if that fails as well (the NUC's own Wi-Fi drops, when every
+  device vanishes at once). The decisions are the pure `step/4` and `probed/4`. Not
+  persisted: phones unseen at start are `gone` and silent.
 - `track_tool` (`where_is`) and `track_sensor` (pipeline health) plug into the existing
   tool/sensor discovery. `track:where()` prints everything in the shell.
 
-**Health/reconnect logic** in `inky` (`?POLL_HEARTBEAT_INTERVAL` / `?POLL_TIMEOUT`):
-a self-rescheduling `check_polling_health` message checks `last_update_time` and casts
-`restart_polling_now` if polling looks dead — but `last_update_time` is only ever set at
-`init/1` time and is never updated on subsequent messages, so this restart trigger will
-currently fire after `?POLL_TIMEOUT` regardless of live traffic. Note this if asked to
-fix or extend the reconnect behavior.
+**Health/reconnect logic** in `inky` (`check_polling_health`, every 30s): a watchdog
+on pe4kin's long poll, not on traffic (no updates only means nobody wrote). It reads
+`pe4kin_receiver`'s `#state{}` with `sys:get_state/2` (pe4kin has no status call;
+the record shape is pe4kin 0.2.5's, and an unknown shape is logged, not guessed at)
+and restarts polling when the same getUpdates request has been outstanding, or none
+has been, for over `?POLL_STALL` (90s; Telegram answers within the 60s long-poll
+timeout even when idle). The decision is the pure `inky:poll_check/3`. Restarting
+means `stop_http_poll` then `start_http_poll` with `offset` = last update id + 1:
+pe4kin refuses a start while it thinks it's polling (`{error, bad_request, _}`), and
+crashes on a repeated update id. It also resubscribes if pe4kin restarted and forgot
+us. Why: in Oct 2026 the connection died silently (gun never pings HTTP/2 by default,
+and pe4kin hardcodes its `gun:open` options) and the bot was deaf for four days while
+the old check logged "restarting" every minute and achieved nothing.
 
 **Two identical record definitions**: `#auth_state{}` is defined in both `include/bot.hrl`
 and `include/records.hrl`. `bot.hrl` also defines `#bot_message{}` (currently unused). Check

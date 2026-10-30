@@ -4,6 +4,9 @@
 #   make deploy-full   whole release (needed after sys.config or dependency changes)
 #   make status | logs | restart | stop | start
 #   make version       which deploy the NUC is running
+#   make install-netwatch  install/update the Wi-Fi watchdog (root; asks for sudo)
+#   make local-start | local-stop | local-restart | local-status | local-logs | local-console
+#                      run inky on THIS machine instead (see below)
 #
 # The release is built ON the NUC, not here: a prod release bundles ERTS and
 # hackney's QUIC NIF, both of which must be built for Linux. The installed copy
@@ -40,7 +43,9 @@ endif
 RSYNC_EXCLUDES = --exclude _build --exclude data --exclude logs --exclude log \
                  --exclude .git --exclude '*.beam' --exclude erl_crash.dump
 
-.PHONY: deploy deploy-full stamp sync build status version logs restart stop start test
+.PHONY: deploy deploy-full stamp sync build status version logs restart stop start test \
+        install-netwatch netwatch-logs \
+        local-release local-start local-stop local-restart local-status local-logs local-console
 
 # Same checks as a local build, so a broken tree never reaches the NUC.
 test:
@@ -135,3 +140,70 @@ logs:
 
 restart stop start:
 	$(SSH) 'systemctl --user $@ inky'
+
+# The Wi-Fi watchdog (systemd/net-watchdog.sh): a root system service, not
+# part of inky. The bot user deliberately has no sudo, so this logs in as
+# ADMIN (your own account) with a terminal (-t) for the sudo password.
+ADMIN ?= wmealing@$(lastword $(subst @, ,$(NUC)))
+NETWATCH_INSTALL = sudo install -m 755 net-watchdog.sh /usr/local/sbin/net-watchdog && \
+  sudo install -m 644 net-watchdog.service /etc/systemd/system/net-watchdog.service && \
+  { sudo restorecon /usr/local/sbin/net-watchdog /etc/systemd/system/net-watchdog.service 2>/dev/null; true; } && \
+  sudo systemctl daemon-reload && sudo systemctl enable net-watchdog && sudo systemctl restart net-watchdog && \
+  systemctl --no-pager status net-watchdog | head -5
+
+install-netwatch:
+ifeq ($(LOCAL),yes)
+	cd systemd && $(NETWATCH_INSTALL)
+else
+	scp $(SSH_OPTS) systemd/net-watchdog.sh systemd/net-watchdog.service $(ADMIN):/tmp/
+	ssh -t $(SSH_OPTS) $(ADMIN) 'cd /tmp && $(NETWATCH_INSTALL); rm -f /tmp/net-watchdog.sh /tmp/net-watchdog.service'
+endif
+
+netwatch-logs:
+	$(SSH) 'journalctl -u net-watchdog -f'
+
+# --- Running here instead of on the NUC -------------------------------------
+#
+# A dev-mode release in _build/default/rel/inky, using this checkout's
+# config/sys.config and the local Ollama. It runs from the release root, so
+# its state (data/: Mnesia, facts, logs) lives in _build/default/rel/inky/data,
+# separate from the NUC's. Only one copy of the bot may poll Telegram at once:
+# stop the NUC's before starting this, and this before the NUC comes back.
+
+LOCAL_REL = _build/default/rel/inky
+LOCAL_BIN = $(LOCAL_REL)/bin/inky
+
+local-release: stamp
+	rebar3 release
+	@curl -sf -m 2 http://localhost:11434/api/tags >/dev/null || \
+	  echo "!! Ollama isn't answering on localhost:11434 (start it with: ollama serve)"
+
+local-start: local-release
+	@if $(LOCAL_BIN) ping >/dev/null 2>&1; then echo "already running: make local-restart"; exit 1; fi
+	$(LOCAL_BIN) daemon
+	@$(MAKE) --no-print-directory local-status
+
+local-stop:
+	$(LOCAL_BIN) stop
+
+local-restart: local-release
+	-$(LOCAL_BIN) stop
+	$(LOCAL_BIN) daemon
+	@$(MAKE) --no-print-directory local-status
+
+# The node takes a moment to boot, so ping a few times before giving up.
+local-status:
+	@for i in 1 2 3 4 5 6 7 8 9 10; do $(LOCAL_BIN) ping >/dev/null 2>&1 && break; sleep 1; done; \
+	  if $(LOCAL_BIN) ping >/dev/null 2>&1; then \
+	    echo "running, version: $$($(LOCAL_BIN) eval "binary_to_list(inky_version:get())." | tr -d \")"; \
+	  else echo "not running"; exit 1; fi
+
+# The daemon's console output. run_erl rotates through erlang.log.1..5, so
+# follow whichever was written last. Ctrl-C to stop.
+local-logs:
+	tail -F "$$(ls -t $(LOCAL_REL)/log/erlang.log.* | head -1)"
+
+# Foreground with an interactive shell, for when you want to poke at it.
+# q(). or Ctrl-C twice to quit (and so stop the bot).
+local-console: local-release
+	$(LOCAL_BIN) console

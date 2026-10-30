@@ -37,6 +37,10 @@ init([]) ->
            start => {track_engine, start_link, []},
            restart => permanent, shutdown => 10000,   %% let the raw log close
            type => worker, modules => [track_engine]},
+         #{id => track_away,
+           start => {track_away, start_link, []},
+           restart => permanent, shutdown => 5000, type => worker,
+           modules => [track_away]},
          #{id => track_source_sup,
            start => {track_source_sup, start_link, []},
            restart => permanent, shutdown => infinity, type => supervisor,

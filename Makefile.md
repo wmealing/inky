@@ -141,3 +141,41 @@ needs it), and Ollama.
 - **Old make:** macOS ships GNU Make 3.81, so the Makefile avoids newer features.
   Each remote step is one shell line.
 - **Version bumps:** changing the release version means updating `VSN` too.
+
+## Running it locally instead (NUC down)
+
+These run inky on the Mac itself, as a dev-mode release in `_build/default/rel/inky`,
+with this checkout's `config/sys.config` and the local Ollama (`ollama serve`).
+
+| Target | What it does |
+|---|---|
+| `make local-start` | Builds, warns if Ollama isn't up, starts the bot in the background. |
+| `make local-stop` / `make local-restart` | Stops it / rebuilds and restarts it. |
+| `make local-status` | Running or not, and its version. |
+| `make local-logs` | Follows its console output. Ctrl-C to stop. |
+| `make local-console` | Runs it in the foreground with an Erlang shell. Quitting stops the bot. |
+
+- **Only one copy may run.** Telegram hands each update to one poller, so stop the
+  local bot before the NUC's comes back.
+- **Separate state.** It keeps its own `data/` (Mnesia, facts, logs) inside
+  `_build/default/rel/inky`, so `rm -rf _build` loses it.
+- **SmartThings.** The refresh token changes on every refresh. If the local bot
+  refreshes using the `refresh_token` in `config/sys.config`, the NUC's saved token
+  stops working, and the other way round. Expect to redo the OAuth bootstrap on
+  whichever side refreshes second.
+
+## Wi-Fi watchdog
+
+The NUC is on a USB MT7601U Wi-Fi dongle (driver `mt7601u`) that wedges.
+`systemd/net-watchdog.sh` runs as a root system service, separate from inky. It pings
+the router (`192.168.1.1`) every 20s. After 2 minutes with no answer it stops
+NetworkManager, reloads `mt7601u`, and starts NetworkManager again. If the module
+won't unload, it resets the dongle on USB instead. It does at most 4 resets an hour.
+
+| Target | What it does |
+|---|---|
+| `make install-netwatch` | Installs or updates it. Logs in as `ADMIN` (default `wmealing@<NUC>`) and asks for your sudo password, because `bot` has no sudo. |
+| `make netwatch-logs` | Follows its log (`journalctl -u net-watchdog -f`). |
+
+To change the settings, put them in `/etc/default/net-watchdog` on the NUC, e.g.
+`FAIL_AFTER=180`, then run `sudo systemctl restart net-watchdog`.

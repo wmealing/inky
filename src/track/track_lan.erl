@@ -38,7 +38,7 @@
 -export([name/0, enabled/0, start_link/0, stats/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 %% Exported for tests and the shell.
--export([parse_arp/2, norm_mac/1, parse_subnet/1, subnet_hosts/1,
+-export([ping/1, parse_arp/2, norm_mac/1, parse_subnet/1, subnet_hosts/1,
          multicast/1, subnets/0]).
 
 -define(DEFAULT_INTERVAL, 60000).

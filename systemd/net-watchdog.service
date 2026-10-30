@@ -1,0 +1,11 @@
+[Unit]
+Description=Reset the Wi-Fi dongle when the router stops answering
+After=NetworkManager.service
+
+[Service]
+ExecStart=/usr/local/sbin/net-watchdog
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

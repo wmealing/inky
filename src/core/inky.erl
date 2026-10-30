@@ -14,17 +14,24 @@
 
 %% API
 -export([start_link/1]).
+-export([poll_check/3, text_message/1]).  % pure, for tests
 
 %% gen_server callbacks
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2,
          terminate/2, code_change/3]).
 
 -define(SERVER, ?MODULE).
--define(POLL_RESTART_DELAY, 5000).  % 5 seconds before retrying
--define(POLL_HEARTBEAT_INTERVAL, 30000).  % Check polling health every 30 seconds
--define(POLL_TIMEOUT, 60000).  % Consider polling dead if no message in 60 seconds
 
--record(inky_state, {bot_name, poll_ref, poll_timer, last_update_time, heartbeat_timer}).
+-define(POLL_RESTART_DELAY, 5000).  % 5 seconds before retrying
+-define(POLL_HEARTBEAT_INTERVAL, 30000).  % Look at the long poll every 30 seconds
+%% Telegram answers a long poll within its `timeout' (60s, below) even when
+%% there is nothing to say, so one still outstanding after this is dead.
+-define(POLL_LONGPOLL_TIMEOUT, 60).
+-define(POLL_STALL, 90000).
+
+%% poll_seen: {Key, SinceMs}, the long poll last seen and since when; see
+%% poll_check/3.
+-record(inky_state, {bot_name, poll_ref, poll_timer, poll_seen, heartbeat_timer}).
 
 %%%===================================================================
 %%% API
@@ -75,7 +82,6 @@ init([State]) ->
         bot_name = BotName,
         poll_ref = PollRef,
         poll_timer = Timer,
-        last_update_time = erlang:system_time(millisecond),
         heartbeat_timer = HeartbeatTimer}}.
 
 
@@ -130,37 +136,54 @@ handle_cast(Request, State) ->
           {noreply, NewState :: term(), hibernate} |
           {stop, Reason :: normal | term(), NewState :: term()}.
 
-% Check if polling is still healthy
+%% Watch pe4kin's long poll. No updates is no evidence of anything (nobody
+%% may have written); a getUpdates request outstanding for longer than
+%% Telegram ever takes to answer one is. That is how the bot went deaf for
+%% four days in October 2026: the TCP connection died silently, gun never
+%% pings an HTTP/2 connection by default (and pe4kin gives no way to ask),
+%% so pe4kin waited forever on a reply that could not come.
 handle_info(check_polling_health, State) ->
-    CurrentTime = erlang:system_time(millisecond),
-    TimeSinceLastUpdate = CurrentTime - State#inky_state.last_update_time,
-
-    io:format("INFO: Checking polling health. Time since last update: ~p ms~n", [TimeSinceLastUpdate]),
-
-    case TimeSinceLastUpdate > ?POLL_TIMEOUT of
-        true ->
-            io:format("WARNING: Polling appears to be dead (no updates in ~p ms). Attempting restart...~n", [?POLL_TIMEOUT]),
-            % Schedule immediate restart
-            gen_server:cast(self(), restart_polling_now);
-        false ->
-            io:format("INFO: Polling is healthy~n")
-    end,
-
-    % Schedule next health check
     HeartbeatTimer = erlang:send_after(?POLL_HEARTBEAT_INTERVAL, self(), check_polling_health),
-
-
-    {noreply, State#inky_state{heartbeat_timer = HeartbeatTimer}};
+    State1 = State#inky_state{heartbeat_timer = HeartbeatTimer},
+    {noreply, check_polling(State1)};
 
 handle_info(restart_polling, State) ->
     io:format("INFO: Retrying polling start after earlier failure~n"),
     {noreply, do_restart_polling(State)};
 
+%% Never let one update crash this process: pe4kin has already delivered
+%% the ones behind it to our mailbox, and Telegram counts them as read, so a
+%% crash loses them for good. On 30 Oct 2026 a `my_chat_member' update (a
+%% stranger blocking the bot) did exactly that to two real messages.
 handle_info({pe4kin_update, _, Update}, State) ->
     io:format("RAW UPDATE: ~p~n", [Update]),
-    #{<<"message">> := #{<<"chat">> := #{<<"id">> := ChatId}} = Message} = Update,
-    #{<<"text">> :=  Text} = Message,
-    #{<<"from">> := #{<<"username">> := Username}} = Message,
+    case text_message(Update) of
+        {ok, ChatId, Text, Username, Message} ->
+            try
+                handle_message(ChatId, Text, Username, Message, State)
+            catch
+                Class:Reason:Stack ->
+                    io:format("ERROR: handling ~p from ~p: ~p:~p~n~p~n",
+                              [Text, Username, Class, Reason, Stack]),
+                    case validate:for(Username) of
+                        true ->
+                            catch pe4kin:send_message(State#inky_state.bot_name,
+                                #{chat_id => ChatId,
+                                  text => <<"Sorry, that failed on my side (it's in the log).">>});
+                        _ ->
+                            ok
+                    end
+            end;
+        ignore ->
+            io:format("INFO: ignoring update that isn't a text message~n")
+    end,
+    {noreply, State};
+
+handle_info(Info, State) ->
+    io:format("UNHANDLED INFO: ~p~n", [Info]),
+    {noreply, State}.
+
+handle_message(ChatId, Text, Username, Message, State) ->
     io:format("TEXT: ~p~n", [Text]),
     io:format("USERNAME: ~p~n", [Username]),
 
@@ -216,13 +239,20 @@ handle_info({pe4kin_update, _, Update}, State) ->
         _ ->
             {ok, _} = pe4kin:send_message(State#inky_state.bot_name,
                 #{chat_id => ChatId, text => <<"NOT VALID USER - STOP SENDING MESSAGES HERE">>})
-    end,
+    end.
 
-    {noreply, State#inky_state{last_update_time = erlang:system_time(millisecond)}};
-
-handle_info(Info, State) ->
-    io:format("UNHANDLED INFO: ~p~n", [Info]),
-    {noreply, State}.
+%% A plain text message, or `ignore' for everything else Telegram sends
+%% (my_chat_member, edits, photos, stickers...). Someone with no Telegram
+%% username gets <<>>, which validate:for/1 turns away like any stranger.
+text_message(#{<<"message">> := #{<<"chat">> := #{<<"id">> := ChatId},
+                                  <<"text">> := Text} = Message}) when is_binary(Text) ->
+    Username = case Message of
+                   #{<<"from">> := #{<<"username">> := U}} when is_binary(U) -> U;
+                   _ -> <<>>
+               end,
+    {ok, ChatId, Text, Username, Message};
+text_message(_) ->
+    ignore.
 %%--------------------------------------------------------------------
 %% @private
 %% @doc
@@ -289,32 +319,110 @@ is_reload_command(Text) ->
 %% Used both by the health-check-triggered restart and by the
 %% retry-after-failure path, so a dead connection actually recovers
 %% instead of just being logged.
+%%
+%% pe4kin refuses start_http_poll while it thinks it is already polling
+%% (`{error, bad_request, _}'), so stop first: that also cancels the stuck
+%% request and closes its connection, and the next start opens a new one.
 do_restart_polling(State) ->
     case State#inky_state.poll_timer of
         undefined -> ok;
         Timer -> erlang:cancel_timer(Timer)
     end,
-    {PollRef, NewTimer} = start_polling(State#inky_state.bot_name),
-    State#inky_state{
-        poll_ref = PollRef,
-        poll_timer = NewTimer,
-        last_update_time = erlang:system_time(millisecond)}.
+    BotName = State#inky_state.bot_name,
+    _ = (catch pe4kin_receiver:stop_http_poll(BotName)),
+    {PollRef, NewTimer} = start_polling(BotName, next_offset()),
+    State#inky_state{poll_ref = PollRef, poll_timer = NewTimer, poll_seen = undefined}.
+
+start_polling(BotName) ->
+    start_polling(BotName, #{}).
 
 %% Start polling and return reference + timer
 %% The timer will trigger a restart if polling fails
-start_polling(BotName) ->
+start_polling(BotName, Offset) ->
     io:format("INFO: Starting HTTP polling for ~p~n", [BotName]),
-
-    % Try to start the polling
-    case catch pe4kin_receiver:start_http_poll(BotName, #{limit=>100, timeout=>60}) of
-        {'EXIT', Reason} ->
-            io:format("ERROR: Failed to start polling: ~p~n", [Reason]),
-            % Schedule a retry in POLL_RESTART_DELAY ms
+    Opts = maps:merge(#{limit => 100, timeout => ?POLL_LONGPOLL_TIMEOUT}, Offset),
+    case catch pe4kin_receiver:start_http_poll(BotName, Opts) of
+        ok ->
+            io:format("INFO: Polling started~n"),
+            {ok, undefined};
+        Other ->
+            io:format("ERROR: Failed to start polling: ~p~n", [Other]),
             Timer = erlang:send_after(?POLL_RESTART_DELAY, self(), restart_polling),
-            {undefined, Timer};
-        Result ->
-            io:format("INFO: Polling started successfully: ~p~n", [Result]),
-            % No timer needed if successful
-            {Result, undefined}
+            {undefined, Timer}
+    end.
+
+%% Carry on after the last update pe4kin already has: Telegram would resend
+%% it otherwise, and pe4kin crashes on an update id that doesn't increase.
+next_offset() ->
+    case receiver_state() of
+        {ok, #{last_update_id := Last}} when is_integer(Last) -> #{offset => Last + 1};
+        _ -> #{}
+    end.
+
+check_polling(State) ->
+    case receiver_state() of
+        {ok, Receiver} ->
+            ensure_subscribed(State#inky_state.bot_name, Receiver),
+            Now = erlang:monotonic_time(millisecond),
+            case poll_check(Receiver, State#inky_state.poll_seen, Now) of
+                {ok, Seen} ->
+                    State#inky_state{poll_seen = Seen};
+                {stalled, Ms} ->
+                    io:format("WARNING: Telegram long poll stuck for ~ps, restarting it~n",
+                              [Ms div 1000]),
+                    do_restart_polling(State)
+            end;
+        {error, Reason} ->
+            io:format("WARNING: can't read pe4kin_receiver's state: ~p~n", [Reason]),
+            State
+    end.
+
+%% Pure: whether the long poll has moved on since it was last seen. Each
+%% getUpdates request gets a new gun ref, so while polling works the ref
+%% changes at least every ?POLL_LONGPOLL_TIMEOUT seconds; the same one for
+%% ?POLL_STALL means it is stuck. Not polling at all (`idle': pe4kin gave up
+%% after an HTTP error, say) for that long is stuck too.
+-spec poll_check(#{atom() => term()}, undefined | {term(), integer()}, integer()) ->
+          {ok, {term(), integer()}} | {stalled, non_neg_integer()}.
+poll_check(Receiver, Seen, Now) ->
+    Key = case Receiver of
+              #{method := longpoll, active := true, ref := Ref} -> {polling, Ref};
+              _ -> idle
+          end,
+    case Seen of
+        {Key, Since} when Now - Since > ?POLL_STALL -> {stalled, Now - Since};
+        {Key, Since} -> {ok, {Key, Since}};
+        _ -> {ok, {Key, Now}}
+    end.
+
+%% pe4kin forgets its subscribers when it restarts (an assertion in
+%% push_updates/2 can crash it), and then nothing reaches us at all.
+ensure_subscribed(BotName, #{subscribers := Subs}) ->
+    case maps:is_key(self(), Subs) of
+        true ->
+            ok;
+        false ->
+            io:format("WARNING: no longer subscribed to pe4kin, resubscribing~n"),
+            pe4kin_receiver:subscribe(BotName, self())
+    end.
+
+%% pe4kin_receiver has no status call, so read its #state{} (pe4kin 0.2.5).
+%% A shape we don't know is reported rather than guessed at.
+receiver_state() ->
+    case catch sys:get_state(pe4kin_receiver, 5000) of
+        {state, _Name, _Token, _Edge, Method, _MOpts, MState, Active, LastId,
+         Subs, _Mons, _ULen, _Updates} when is_map(Subs) ->
+            Ref = case MState of
+                      #{ref := R} -> R;
+                      _ -> undefined
+                  end,
+            {ok, #{method => Method, active => Active, ref => Ref,
+                   last_update_id => LastId, subscribers => Subs}};
+        {'EXIT', Reason} ->
+            {error, Reason};
+        Other when is_tuple(Other) ->
+            {error, {unknown_state_shape, element(1, Other), tuple_size(Other)}};
+        Other ->
+            {error, {unknown_state_shape, Other}}
     end.
 

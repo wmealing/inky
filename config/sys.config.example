@@ -171,6 +171,12 @@
 		     {away_grace_s, 600}, {unknown_after_s, 3600},
 		     {sighting_ttl_s, 900}, {gps_max_acc_m, 250}]},
 
+	   %% "Wade has left" / "Wade is back" (track_away), for every `phone'
+	   %% owned by a `person'. A phone unseen for after_s is pinged for
+	   %% probe_s before it counts as gone. All optional; these are the
+	   %% defaults, re-read every tick.
+	   {away, [{after_s, 300}, {probe_s, 60}, {kinds, [phone]}]},
+
 	   %% History is kept forever. raw_log_mb caps the raw observation log
 	   %% (data/track_raw.LOG, a disk_log wrap log of 10 files).
 	   {retention, [{raw_log_mb, 100}, {stay_size_alert_mb, 1536}]}
