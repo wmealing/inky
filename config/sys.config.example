@@ -9,6 +9,12 @@
 	 %% unprompted messages (alerts, "X has left") go to.
 	 {allowed_users, ["your_telegram_username"]},
 	 {owner_chat_id, 123456789},
+	 %% A Sony BRAVIA TV (bravia_sensor). host, or mac to follow it across
+	 %% DHCP leases via the tracker. Power, volume and inputs work without a
+	 %% key; what's playing (and any control) needs the pre-shared key set on
+	 %% the TV: Settings > Network > Home network > IP control > Pre-Shared Key,
+	 %% with Authentication set to "Normal and Pre-Shared Key".
+	 %% {bravia, [{mac, "48:5f:99:88:1c:7f"}, {psk, "your-key"}]},
 	 %% The model inky talks to (these are the defaults).
 	 {ollama, [{url, "http://localhost:11434/api/chat"}, {model, "qwen2.5:7b"}]},
 	 %% Where the file tools (read_file, write_file, execute_file) may go.

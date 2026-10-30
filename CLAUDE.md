@@ -75,7 +75,7 @@ purely for people:
   `read_file_tool`, `weather_tool`, `sensor_tool`.
 - `src/controllers/`: things that change the world (`inky_controller`):
   `inky_controllers`, `execute_tool`, `write_file_tool`.
-- `src/track/`, `src/fact/`, `src/samsung/`, `src/reminder/`: whole features. Each keeps its own
+- `src/track/`, `src/fact/`, `src/samsung/`, `src/sony/`, `src/reminder/`: whole features. Each keeps its own
   sensor and tool/controller (`track_sensor`, `fact_tool`, `samsung_sensor`,
   `samsung_controller`, ...) with it rather than in the folders above.
 - `include/`: all `.hrl` files.
@@ -116,7 +116,7 @@ photos, `my_chat_member`); a failure handling one is logged, never a crash, beca
 the updates behind it are already in inky's mailbox. `validate:for/1` checks the
 username against the `allowed_users` setting. Then `inky:route/3` offers the message
 to an ordered list of handlers (`routes/0`: fixed commands, reminders, the device list,
-`track_chat`, "run X"), each `fun(Text, #{chat, user}) -> {reply, T} | {reply_pre, T} | pass`; the first that answers
+`/tv`, `track_chat`, "run X"), each `fun(Text, #{chat, user}) -> {reply, T} | {reply_pre, T} | pass`; the first that answers
 wins, and `ollama_worker:ask/2` gets the rest. **Add a command by adding a handler to
 `routes/0`.**
 
@@ -191,6 +191,26 @@ tomorrow); `fact_time` reads them for past events and is not reused. `reminder_s
 timer for the soonest, deletes a reminder only once Telegram has it (a failed send
 retries a minute later), and sends anything that fell due while inky was down at
 start, marked late. Reminders are per chat.
+
+**Sony BRAVIA TV** (`src/sony/`): `bravia` is a thin client for the TV's REST API
+(JSON-RPC over `POST http://<tv>/sony/<service>`, error replies are HTTP 200 with
+`"error": [Code, Text]`). Each method has an auth level: `none` (power, volume,
+connected inputs), `private` (what's playing), `generic` (every control); the last two
+need the pre-shared key from the TV's IP-control settings, sent as `X-Auth-PSK`.
+`bravia_sensor` ("tv") works in stages: unconfigured says so, keyless gives power/volume/
+inputs plus a note, keyed adds what's playing (an app in front comes back as error 7
+"Illegal State", reported as "in an app"). Settings: `{bravia, [{host, ...} | {mac, ...},
+{psk, ...}]}`; `mac` finds the IP through the tracker. Screen mirroring is left out of
+"connected inputs" (built in, always connected).
+
+`/tv` (`bravia_command`, in `inky:routes/0`) controls it: on/off, volume (absolute or
+"up"/"down", sent as a string, "+5" style), mute, inputs and input switching, apps.
+Typed commands act at once, no confirmation. `/tv` alone shows the status, a setup
+checklist (address, key) with the steps for whatever is missing, and the commands.
+With no address set, `bravia:find/0` asks every device the tracker sees online
+whether it is a BRAVIA and offers the exact `{mac, ...}` line; it never sends the key
+to them (`call_at/6` takes the key explicitly; only the configured TV gets it). Waking
+from standby also needs Remote start on (Settings > Network).
 
 **Samsung appliances (SmartThings)** (`src/samsung/`): the washer/dryer, read as a
 sensor and driven as a controller, all through the SmartThings cloud REST API.
