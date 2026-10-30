@@ -49,7 +49,8 @@
 -spec extract_all(binary(), map()) -> [#fact{}].
 extract_all(Text, Ctx) ->
     [F || S <- fact_text:sentences(Text),
-          (F = extract(S, Ctx)) =/= none].
+          F <- [extract(S, Ctx)],
+          F =/= none].
 
 -spec extract(binary(), map()) -> #fact{} | none.
 extract(Sentence, Ctx) ->

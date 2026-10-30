@@ -89,8 +89,9 @@ stats() ->
     Empty = #{total => 0, last_hour => 0, last_day => 0,
               by_speaker => #{}, by_source => #{}, slots => #{},
               unenriched => 0, oldest => undefined, newest => undefined},
-    case catch dets:foldl(fun(F, Acc) -> tally(F, Now, Acc) end, Empty, ?TABLE) of
-        {'EXIT', Reason} -> #{error => Reason};
+    case try dets:foldl(fun(F, Acc) -> tally(F, Now, Acc) end, Empty, ?TABLE)
+         catch _:Crash -> {error, Crash}
+         end of
         {error, Reason}  -> #{error => Reason};
         Acc              -> Acc#{file_size => file_size()}
     end.
@@ -135,7 +136,7 @@ handle_cast({put, Fact}, State) ->
 handle_cast({update, Id, Fun}, State) ->
     case dets:lookup(?TABLE, Id) of
         [Old] ->
-            case catch Fun(Old) of
+            case try Fun(Old) catch Class:Reason -> {Class, Reason} end of
                 #fact{} = New -> dets:insert(?TABLE, New);
                 skip          -> ok;
                 Other         -> io:format("FACT_STORE: bad update: ~p~n", [Other])
@@ -152,7 +153,7 @@ handle_info(_Info, State) ->
     {noreply, State}.
 
 terminate(_Reason, _State) ->
-    catch dets:close(?TABLE),
+    try dets:close(?TABLE) catch _:_ -> ok end,
     ok.
 
 %%--------------------------------------------------------------------

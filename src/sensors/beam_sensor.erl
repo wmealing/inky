@@ -54,7 +54,7 @@ keywords() ->
 init() ->
     %% Off by default; turning it on is what makes utilisation measurable
     %% at all. Costs a small amount of per-scheduler bookkeeping.
-    catch erlang:system_flag(scheduler_wall_time, true),
+    try erlang:system_flag(scheduler_wall_time, true) catch _:_ -> ok end,
     {ok, #st{watch = cfg(watch, ?DEFAULT_WATCH), prev_sched = undefined}}.
 
 read(#st{watch = Watch, prev_sched = Prev} = St) ->
@@ -171,7 +171,7 @@ mailbox(Name) ->
 %% are numbered first, so keeping ids up to schedulers/0 gives the number
 %% people actually mean by "how busy is the VM".
 sched_sample() ->
-    case catch erlang:statistics(scheduler_wall_time) of
+    case try erlang:statistics(scheduler_wall_time) catch _:_ -> undefined end of
         List when is_list(List) ->
             Normal = erlang:system_info(schedulers),
             lists:sort([S || {Id, _, _} = S <- List, Id =< Normal]);

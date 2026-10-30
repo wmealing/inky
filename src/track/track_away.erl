@@ -266,9 +266,10 @@ arp() ->
     end.
 
 catch_list(F) ->
-    case catch F() of
+    try F() of
         L when is_list(L) -> L;
         _ -> []
+    catch _:_ -> []
     end.
 
 %% "Wade", from the owner.

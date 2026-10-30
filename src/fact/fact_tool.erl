@@ -163,7 +163,7 @@ unit(<<"m">>) -> 30 * 86400;
 unit(<<"y">>) -> 365 * 86400.
 
 first_value(Args, Keys) ->
-    case [V || K <- Keys, (V = maps:get(K, Args, undefined)) =/= undefined] of
+    case [V || K <- Keys, V <- [maps:get(K, Args, undefined)], V =/= undefined] of
         [V | _] -> V;
         [] -> undefined
     end.

@@ -111,7 +111,7 @@ send(Action, #{id := Id, label := Label, kind := Kind}) ->
             case smartthings:command(Id, Cap, <<"setMachineState">>, [machine_arg(Action)]) of
                 ok ->
                     %% Re-read now, so a question straight after sees it.
-                    catch inky_sensor_server:poll_now(samsung_sensor),
+                    try inky_sensor_server:poll_now(samsung_sensor) catch _:_ -> ok end,
                     iolist_to_binary([Label, ": ", past(Action), "."]);
                 {error, token_rejected} ->
                     <<"SmartThings rejected the token (it may have expired).">>;

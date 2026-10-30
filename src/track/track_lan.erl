@@ -225,7 +225,7 @@ sweep(Subnets) ->
     case gen_udp:open(0, [binary]) of
         {ok, Sock} ->
             Hosts = lists:usort(lists:flatmap(fun subnet_hosts/1, Subnets)) -- own_addrs(),
-            [catch gen_udp:send(Sock, H, 9, <<0>>) || H <- Hosts],
+            [try gen_udp:send(Sock, H, 9, <<0>>) catch _:_ -> ok end || H <- Hosts],
             gen_udp:close(Sock),
             length(Hosts);
         {error, _} ->

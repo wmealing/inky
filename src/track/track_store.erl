@@ -62,10 +62,10 @@ reseed() ->
 
 available() ->
     is_pid(whereis(?MODULE)) andalso
-        is_integer(catch mnesia:table_info(track_presence, size)).
+        is_integer(safe(fun() -> mnesia:table_info(track_presence, size) end)).
 
 device_for(Ident) ->
-    case catch mnesia:dirty_read(track_ident, Ident) of
+    case safe(fun() -> mnesia:dirty_read(track_ident, Ident) end) of
         [#track_ident{device = D}] -> {ok, D};
         _ -> error
     end.
@@ -138,10 +138,11 @@ stays(Device, Opts) ->
     lists:sublist(Sorted, maps:get(limit, Opts, 20)).
 
 stats() ->
-    Sizes = maps:from_list([{T, catch mnesia:table_info(T, size)} || {T, _, _, _, _} <- ?TABLES]),
+    Sizes = maps:from_list([{T, safe(fun() -> mnesia:table_info(T, size) end)}
+                            || {T, _, _, _, _} <- ?TABLES]),
     #{sizes => Sizes,
       stay_file_bytes => stay_file_bytes(),
-      dir => catch mnesia:system_info(directory)}.
+      dir => safe(fun() -> mnesia:system_info(directory) end)}.
 
 %%--------------------------------------------------------------------
 %% gen_server
@@ -597,7 +598,7 @@ durable({aborted, R}) ->
 %%--------------------------------------------------------------------
 
 one(Table, Key) ->
-    case catch mnesia:dirty_read(Table, Key) of
+    case safe(fun() -> mnesia:dirty_read(Table, Key) end) of
         [R] -> R;
         _ -> undefined
     end.
@@ -614,10 +615,15 @@ catch_list(F) ->
     end.
 
 stay_file_bytes() ->
-    case catch mnesia:system_info(directory) of
+    case safe(fun() -> mnesia:system_info(directory) end) of
         Dir when is_list(Dir) -> filelib:file_size(filename:join(Dir, "track_stay.DAT"));
         _ -> undefined
     end.
+
+%% Mnesia may not be up (or a table not created) yet: a failure comes back
+%% as {error, Reason}, which every caller treats as "not available".
+safe(F) ->
+    try F() catch _:Reason -> {error, Reason} end.
 
 warn(Fmt, Args) ->
     io:format("TRACK_STORE: " ++ Fmt ++ "~n", Args).

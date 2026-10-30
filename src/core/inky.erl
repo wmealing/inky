@@ -167,9 +167,11 @@ handle_info({pe4kin_update, _, Update}, State) ->
                               [Text, Username, Class, Reason, Stack]),
                     case validate:for(Username) of
                         true ->
-                            catch pe4kin:send_message(State#inky_state.bot_name,
-                                #{chat_id => ChatId,
-                                  text => <<"Sorry, that failed on my side (it's in the log).">>});
+                            try pe4kin:send_message(State#inky_state.bot_name,
+                                    #{chat_id => ChatId,
+                                      text => <<"Sorry, that failed on my side (it's in the log).">>})
+                            catch _:_ -> ok
+                            end;
                         _ ->
                             ok
                     end
@@ -329,7 +331,7 @@ do_restart_polling(State) ->
         Timer -> erlang:cancel_timer(Timer)
     end,
     BotName = State#inky_state.bot_name,
-    _ = (catch pe4kin_receiver:stop_http_poll(BotName)),
+    try pe4kin_receiver:stop_http_poll(BotName) catch _:_ -> ok end,
     {PollRef, NewTimer} = start_polling(BotName, next_offset()),
     State#inky_state{poll_ref = PollRef, poll_timer = NewTimer, poll_seen = undefined}.
 
@@ -341,7 +343,7 @@ start_polling(BotName) ->
 start_polling(BotName, Offset) ->
     io:format("INFO: Starting HTTP polling for ~p~n", [BotName]),
     Opts = maps:merge(#{limit => 100, timeout => ?POLL_LONGPOLL_TIMEOUT}, Offset),
-    case catch pe4kin_receiver:start_http_poll(BotName, Opts) of
+    case try pe4kin_receiver:start_http_poll(BotName, Opts) catch C:R -> {C, R} end of
         ok ->
             io:format("INFO: Polling started~n"),
             {ok, undefined};
@@ -409,7 +411,7 @@ ensure_subscribed(BotName, #{subscribers := Subs}) ->
 %% pe4kin_receiver has no status call, so read its #state{} (pe4kin 0.2.5).
 %% A shape we don't know is reported rather than guessed at.
 receiver_state() ->
-    case catch sys:get_state(pe4kin_receiver, 5000) of
+    case try sys:get_state(pe4kin_receiver, 5000) catch _:Crash -> {crashed, Crash} end of
         {state, _Name, _Token, _Edge, Method, _MOpts, MState, Active, LastId,
          Subs, _Mons, _ULen, _Updates} when is_map(Subs) ->
             Ref = case MState of
@@ -418,7 +420,7 @@ receiver_state() ->
                   end,
             {ok, #{method => Method, active => Active, ref => Ref,
                    last_update_id => LastId, subscribers => Subs}};
-        {'EXIT', Reason} ->
+        {crashed, Reason} ->
             {error, Reason};
         Other when is_tuple(Other) ->
             {error, {unknown_state_shape, element(1, Other), tuple_size(Other)}};

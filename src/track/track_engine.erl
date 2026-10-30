@@ -63,10 +63,9 @@ observe(Ident, Obs, Meta) ->
 
 %% Current evidence for a device, newest first. Reads ETS directly.
 evidence(Device) ->
-    Rows = catch ets:match_object(?EVIDENCE, {{Device, '_'}, '_', '_'}),
-    case is_list(Rows) of
-        true -> lists:reverse(lists:keysort(2, [{K, Ts, O} || {{_, K}, Ts, O} <- Rows]));
-        false -> []
+    try ets:match_object(?EVIDENCE, {{Device, '_'}, '_', '_'}) of
+        Rows -> lists:reverse(lists:keysort(2, [{K, Ts, O} || {{_, K}, Ts, O} <- Rows]))
+    catch error:badarg -> []   %% table not there yet
     end.
 
 stats() ->
@@ -136,7 +135,7 @@ handle_info(_Info, S) ->
     {noreply, S}.
 
 terminate(_Reason, #state{raw_log = true}) ->
-    catch disk_log:close(?RAW_LOG),
+    try disk_log:close(?RAW_LOG) catch _:_ -> ok end,
     ok;
 terminate(_Reason, _S) ->
     ok.
@@ -229,12 +228,9 @@ publish(Prev, #track_presence{device = Dev, macro = M, room = R}) ->
                        #track_presence{macro = PM, room = PR} -> {PM, PR}
                    end,
     Events = [{macro, OldM, M} || OldM =/= M] ++ [{room, OldR, R} || OldR =/= R],
-    Members = catch pg:get_members(track, track_events),
+    Members = try pg:get_members(track, track_events) catch _:_ -> [] end,
     io:format("TRACK: ~p ~p~n", [Dev, Events]),
-    case is_list(Members) of
-        true -> [Pid ! {track, {device, Dev}, E} || Pid <- Members, E <- Events];
-        false -> ok
-    end,
+    [Pid ! {track, {device, Dev}, E} || Pid <- Members, E <- Events],
     ok.
 
 %%--------------------------------------------------------------------
@@ -280,7 +276,9 @@ open_raw_log() ->
         {error, {size_mismatch, _, _}} ->
             %% Configured size changed since the log was created.
             case disk_log:open(Base) of
-                {ok, _} -> catch disk_log:change_size(?RAW_LOG, Size), true;
+                {ok, _} ->
+                    try disk_log:change_size(?RAW_LOG, Size) catch _:_ -> ok end,
+                    true;
                 Err -> raw_log_failed(Err)
             end;
         Err ->
