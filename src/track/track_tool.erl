@@ -32,8 +32,12 @@ matches(Content) ->
                <<"what's home">>, <<"what is home">>, <<"anyone home">>,
                <<"anybody home">>, <<"is home">>, <<"at home">>, <<"home?">>,
                <<"which room">>, <<"what room">>, <<"left home">>,
-               <<"get home">>, <<"got home">>],
-    lists:any(fun(P) -> binary:match(Content, P) =/= nomatch end, Phrases ++ names()).
+               <<"get home">>, <<"got home">>, <<"not home">>, <<"not at home">>,
+               <<"who's out">>, <<"who is out">>, <<"who's away">>, <<"who is away">>,
+               <<"who's here">>, <<"who is here">>, <<"anyone here">>, <<"everyone home">>],
+    lists:any(fun(P) -> binary:match(Content, P) =/= nomatch end, Phrases ++ names())
+        %% "home ?", "home ." -- people type a space before the mark.
+        orelse re:run(Content, "\\bhome\\s*[?.!]") =/= nomatch.
 
 %% Subject and device names, and room names, so "is the dog's tag in the
 %% lounge" offers the tool without any of the phrases above.

@@ -2,10 +2,8 @@
  {pe4kin, [
            {api_server_endpoint, <<"https://api.telegram.org">>}
           ]}, 
- {weather, [ 
-	{prefix, "https://api.openweathermap.org/data/2.5/weather"},
-	{api_key, <<"keyhere">>} ,
-	{city, <<"Brisbane">>} ] },
+ %% weather_tool (Open-Meteo, no key): the town its "home" is.
+ {weather, [{city, <<"Brisbane">>}]},
  {inky, [{name, "your_bot_name"}, {token, "your_bot_token"},
 	 %% Where the file tools (read_file, write_file, execute_file) may go.
 	 %% "~" is the bot user's home. These are the defaults. Secrets

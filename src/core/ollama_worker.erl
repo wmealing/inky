@@ -64,6 +64,47 @@ handle_call({ask, ChatId, Question}, _From, #state{pending = {ChatId, Req}} = St
     end;
 handle_call({ask, ChatId, Question}, _From, State0) ->
     State = State0#state{pending = undefined},
+    case inky_split:parts(Question, State#state.model, State#state.url) of
+        [_] -> answer(ChatId, Question, State);
+        Parts -> answer_parts(ChatId, Question, Parts, State)
+    end.
+
+%% A compound message (see inky_split): answer each part in turn as if it
+%% had been asked alone, each against the history as it stood before the
+%% message, so each gets its own tools and the model one thing to do at a
+%% time. History then records the message as asked, with every answer.
+%% The first action waiting for a yes is kept, as for a single message.
+answer_parts(ChatId, Question, Parts, State) ->
+    History = State#state.history,
+    {Said, Pending} =
+        lists:foldl(
+          fun(Part, {Acc, Held}) ->
+                  Asked = History ++ [#{<<"role">> => <<"user">>, <<"content">> => Part}],
+                  case process_interaction(ChatId, Asked, State) of
+                      {ok, H, P} -> {[last_said(H) | Acc], first_held(Held, P)};
+                      {ok, H} -> {[last_said(H) | Acc], Held};
+                      {error, Reason} ->
+                          send_chunk(State#state.bot_name, ChatId,
+                                     iolist_to_binary(io_lib:format("Ollama error: ~p", [Reason]))),
+                          {Acc, Held}
+                  end
+          end, {[], undefined}, Parts),
+    Reply = #{<<"role">> => <<"assistant">>,
+              <<"content">> => iolist_to_binary(lists:join(<<"\n\n">>, lists:reverse(Said)))},
+    NewHistory = History ++ [#{<<"role">> => <<"user">>, <<"content">> => Question}, Reply],
+    observe_reply(ChatId, NewHistory),
+    {reply, ok, State#state{history = NewHistory, pending = Pending}}.
+
+last_said(History) ->
+    case lists:reverse(History) of
+        [#{<<"role">> := <<"assistant">>, <<"content">> := Text} | _] -> Text;
+        _ -> <<>>
+    end.
+
+first_held(undefined, P) -> P;
+first_held(Held, _) -> Held.
+
+answer(ChatId, Question, State) ->
     UserMsg = #{<<"role">> => <<"user">>, <<"content">> => Question},
     NewHistory = State#state.history ++ [UserMsg],
     case process_interaction(ChatId, NewHistory, State) of

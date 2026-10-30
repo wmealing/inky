@@ -50,12 +50,12 @@ Two config files are required and are gitignored-by-convention (`.example` versi
 tracked instead):
 
 ```bash
-cp config/sys.config.example config/sys.config   # bot name/token, weather API key
+cp config/sys.config.example config/sys.config   # bot name/token, home city
 cp config/bot.config.example config/bot.config
 ```
 
 `config/sys.config` sets the `inky` app env (`name`, `token`) and the `weather` app env
-(OpenWeatherMap prefix/key/city) read by `inky_app:start/2`.
+(`city`, the weather tool's "home"; default Brisbane).
 
 Requires Erlang/OTP 27+, Rebar3, and a local Ollama instance serving `llama3.2` (or
 another model) at `http://localhost:11434`.
@@ -124,12 +124,26 @@ map, calls `validate:for/1` to gate on username (currently hardcoded to allow on
 shared conversation `history` for the whole bot, and `ask/1` blocks the caller (30s
 timeout).
 
-**Ollama tool-calling loop** (`ollama_worker:process_interaction/2`): posts the message
-history plus a tool schema to `/api/chat`; if the response contains `tool_calls`, it
-dispatches each to `dispatch_local_tool/2`, appends the tool results and assistant
-message to history, and recurses until Ollama returns a plain `content` message. Only one
-tool exists today (`get_weather`, hardcoded response) — this is the pattern to extend
-when adding real tool dispatch (e.g. shelling out, hardware control).
+**Ollama tool-calling loop** (`ollama_worker:process_interaction/3`): posts the
+history plus the schemas of tools whose `matches/1` hits the message to `/api/chat`.
+It runs one round: the tools the model calls are dispatched, and their results are
+sent (see *Tool results*). It does not loop back to the model for more calls.
+
+**Compound questions** (`inky_split`): a small model handed "who's not home, and
+what's the weather tomorrow?" answers one half and drops the other. So a message that
+looks compound (a joining word, two question marks, a comma before a question word) is
+first split by a short JSON-output request into standalone questions, with references
+resolved ("will it rain there" becomes "will it rain in Greenbank"). `ollama_worker`
+then answers each part through the normal path, each with its own matched tools, and
+history records the original message with all the answers. Any doubt (a bad reply, one
+part, more than 5, a reply far longer than the message) leaves the message whole.
+Tool keyword matching is per part, so a tool's `matches/1` must catch the phrasings
+people use ("who is not home", "home ?"); a missed match means the tool isn't offered.
+
+**Weather** (`weather_tool`): Open-Meteo, no API key. Current conditions plus a 7-day
+forecast; `day` is today/tomorrow/a weekday/a date/week, counted from the *place's*
+own today. Places are geocoded preferring an exact name in the home country (nearest
+the `weather` app env `city`), then an exact name anywhere, then a local prefix match.
 
 **Controllers** (`inky_controller` / `inky_controllers`): tools only look; anything
 that acts is a controller instead. It declares `actions/0` (each with a JSON-schema
@@ -339,8 +353,5 @@ which header a module includes before assuming both are kept in sync.
 
 ## Known rough edges worth flagging if touched
 
-- `config/bot.config.example` (tracked in git) contains what appears to be a real
-  Telegram bot token rather than a placeholder — flag this to the user rather than
-  assuming it's safe to reuse or ignore.
 - Access control (`validate:for/1`) is a hardcoded single-username allowlist, not
   config-driven.
