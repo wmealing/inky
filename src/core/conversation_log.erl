@@ -3,7 +3,7 @@
 %% Every query and the final answer sent for it, one Markdown file each, for
 %% reviewing and improving how the bot answers:
 %%
-%%   conversations/2026-11-01/01-43-46.512.md
+%%   ~/conversations/2026-11-01/01-43-46.512.md
 %%
 %%   # 2026-11-01 01:43:46 wmealing
 %%
@@ -20,8 +20,10 @@
 %% ollama_worker for the model, once the answer is complete. The answer is
 %% what was sent to Telegram for that message (exact tool output, the
 %% model's text), not the status message. The folder is the `conversations'
-%% app env `dir', relative to the run directory like data/ (on the NUC
-%% ~/inky-release/conversations, which deploys leave alone).
+%% app env `dir', default ~/conversations (on the NUC /home/bot/conversations):
+%% the bot user's home, outside both the release and the rsync'd source, so
+%% no deploy touches it. "~" is expanded; a relative dir is taken from the
+%% run directory.
 %%
 %% Logging never fails the caller: a write error is printed and dropped.
 
@@ -29,7 +31,7 @@
 %% Pure, for tests.
 -export([render/1, file_name/2]).
 
--define(DEFAULT_DIR, "conversations").
+-define(DEFAULT_DIR, "~/conversations").
 
 -type entry() :: #{question := binary(),
                    answer := binary(),
@@ -52,7 +54,7 @@ record(Entry0) ->
     ok.
 
 write(#{asked_at := At} = Entry) ->
-    Dir = inky_env:get([conversations, dir], ?DEFAULT_DIR),
+    Dir = inky_files:expand(unicode:characters_to_list(inky_env:get([conversations, dir], ?DEFAULT_DIR))),
     Name = file_name(Dir, At),
     ok = filelib:ensure_dir(Name),
     Text = render(Entry),

@@ -46,3 +46,19 @@ record_test() ->
         application:unset_env(inky, conversations),
         os:cmd("rm -rf " ++ Dir)
     end.
+
+%% The default and any "~/..." dir land in the home directory.
+home_dir_test() ->
+    Home = string:trim(os:cmd("mktemp -d")),
+    Old = os:getenv("HOME"),
+    os:putenv("HOME", Home),
+    application:set_env(inky, conversations, [{dir, "~/convos"}]),
+    try
+        ok = conversation_log:record(#{question => <<"hi">>, answer => <<"Hello!">>,
+                                       by => <<"command">>, asked_at => ?AT}),
+        ?assertMatch([_], filelib:wildcard(filename:join([Home, "convos", "*", "*.md"])))
+    after
+        application:unset_env(inky, conversations),
+        os:putenv("HOME", Old),
+        os:cmd("rm -rf " ++ Home)
+    end.

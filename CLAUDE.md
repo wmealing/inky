@@ -315,9 +315,9 @@ sensor and driven as a controller, all through the SmartThings cloud REST API.
   if the certificate problem is ever solved; the cloud is the working route today.
 
 **Conversation log** (`conversation_log`): every text query and the final answer sent
-for it, one Markdown file each, `conversations/<date>/<HH-MM-SS.mmm>.md` relative to the
-run directory (the `conversations` app env `dir`; on the NUC `~/inky-release/conversations`,
-which deploys leave alone). Each also says what answered (the route's name from
+for it, one Markdown file each, `<dir>/<date>/<HH-MM-SS.mmm>.md`, `dir` from the
+`conversations` app env, default `~/conversations` (on the NUC `/home/bot/conversations`,
+outside the release and the rsync'd source, so no deploy touches it). Each also says what answered (the route's name from
 `inky:routes/0`, or "model (<name>)"), how long it took, the tool steps, and inky_split's
 parts. `inky:route/3` records the fixed handlers; `ollama_worker` records model answers
 once complete (`answer_message/3` returns the log entry with the state). Never fails the

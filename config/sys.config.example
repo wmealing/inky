@@ -23,6 +23,9 @@
 	 %% {speech, [{announce, [reminder, alert]}, {quiet_hours, {22, 7}},
 	 %%           {interrupt, false}, {port, 8099},
 	 %%           {piper_model, "/home/bot/.local/share/piper/en_GB-alan-medium.onnx"}]},
+	 %% Every query and its answer, one Markdown file each (conversation_log).
+	 %% "~" is the bot user's home. This is the default.
+	 %% {conversations, [{dir, "~/conversations"}]},
 	 %% The model inky talks to (these are the defaults).
 	 {ollama, [{url, "http://localhost:11434/api/chat"}, {model, "qwen2.5:7b"}]},
 	 %% Where the file tools (read_file, write_file, execute_file) may go.

@@ -22,7 +22,7 @@
 %% .erlang.cookie) and anything under .ssh. The model's output ends up in
 %% the chat history, and a write to vm.args could lock us out.
 
--export([resolve/2, roots/1, relative/2]).
+-export([resolve/2, roots/1, relative/2, expand/1]).
 -export([normalize/1, secret/1]).          %% for tests
 
 -define(DEFAULTS, [{read, ["~/inky", "~/inky-work"]},
@@ -80,6 +80,8 @@ relative(Full, Kind) ->
 
 %%--------------------------------------------------------------------
 
+%% "~" and "~/..." to the bot user's home; anything else as it is.
+-spec expand(string()) -> string().
 expand("~") -> home();
 expand("~/" ++ Rest) -> filename:join(home(), Rest);
 expand(P) -> P.
