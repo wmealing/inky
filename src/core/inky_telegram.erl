@@ -13,6 +13,10 @@
 %%   answer_callback(Id, Text) the small notice a button press shows
 %%   send_force_reply(ChatId, Text)
 %%                            a question with the reply box already open
+%%   send_status(ChatId, Text) -> {ok, MessageId}
+%%   edit_text(ChatId, MessageId, Text)
+%%                            a message updated in place (progress)
+%%   typing(ChatId)           "typing..." in the chat for a few seconds
 %%
 %% Sends never raise: a failure is logged and returned as {error, _}, so a
 %% flaky network can't crash whatever was replying. Unprompted messages go
@@ -27,6 +31,7 @@
 
 -export([bot/0, owner/0, send/2, send_pre/2]).
 -export([send_keyboard/3, edit_keyboard/3, answer_callback/2, send_force_reply/2]).
+-export([send_status/2, edit_text/3, typing/1]).
 -ifdef(TEST).
 -export([pre_parts/1, html_escape/1, markup/1, connection_lost/1]).
 -endif.
@@ -83,6 +88,29 @@ answer_callback(Id, Text) ->
 send_force_reply(ChatId, Text) ->
     deliver(#{chat_id => ChatId, text => unicode:characters_to_binary(Text),
               reply_markup => #{force_reply => true}}).
+
+%% A message to be edited later: its id comes back.
+-spec send_status(integer(), unicode:chardata()) -> {ok, integer()} | {error, term()}.
+send_status(ChatId, Text) ->
+    case request(<<"sendMessage">>, #{chat_id => ChatId, text => unicode:characters_to_binary(Text)}) of
+        {ok, #{<<"message_id">> := Id}} -> {ok, Id};
+        Error -> failed(Error)
+    end.
+
+%% Telegram refuses an edit that changes nothing; that's not worth a log line.
+-spec edit_text(integer(), integer(), unicode:chardata()) -> ok | {error, term()}.
+edit_text(ChatId, MessageId, Text) ->
+    case request(<<"editMessageText">>, #{chat_id => ChatId, message_id => MessageId,
+                                         text => unicode:characters_to_binary(Text)}) of
+        {ok, _} -> ok;
+        {error, telegram, {400, _, <<"Bad Request: message is not modified", _/binary>>}} -> ok;
+        Error -> failed(Error)
+    end.
+
+%% Shows "typing..." until the next message is sent, or about 5 seconds.
+-spec typing(integer()) -> ok | {error, term()}.
+typing(ChatId) ->
+    api(<<"sendChatAction">>, #{chat_id => ChatId, action => <<"typing">>}).
 
 markup(Rows) ->
     #{inline_keyboard => [[#{text => unicode:characters_to_binary(Label), callback_data => Data}

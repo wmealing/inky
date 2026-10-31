@@ -154,8 +154,19 @@ kept as it was.
 
 **Ollama tool-calling loop** (`ollama_worker:process_interaction/3`): posts the
 history plus the schemas of tools whose `matches/1` hits the message to `/api/chat`.
-It runs one round: the tools the model calls are dispatched, and their results are
-sent (see *Tool results*). It does not loop back to the model for more calls.
+The tools the model calls are dispatched and their exact results sent (see *Tool
+results*); then `rounds/5` shows the model every result and lets it call another tool or
+answer, up to `?MAX_ROUNDS` (4) rounds, the last offered no tools. A call already made
+(same name and arguments) is never run again; only repeats ends the loop. Later rounds
+stream *quietly* (`send(quiet, _)`), so a reply of just `DONE` (told to say so when the
+exact results already answer) sends nothing, and after a single call whose exact result
+was sent the closing text is dropped whatever it says (`adds_to/2`): qwen2.5 retold the
+weather instead of saying DONE, so it arrived twice. It is kept after several calls (it
+ties them together) and when a reading must be put into words. Readings to interpret that the model never
+relays go out raw. One status message is sent at the first tool round and edited after
+each (`inky_telegram:send_status/2`, `edit_text/3`): "🔧 Working: step 2 of up to 4",
+then "✅ Done in 2 steps" / stopped at the limit / waiting for a yes, listing each step's
+calls; `typing/1` shows while the model thinks.
 
 **Compound questions** (`inky_split`): a small model handed "who's not home, and
 what's the weather tomorrow?" answers one half and drops the other. So a message that

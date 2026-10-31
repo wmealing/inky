@@ -9,6 +9,11 @@
 %% minute, and keeps polling and watching its connection meanwhile.
 %% Questions are answered one at a time, in the order asked.
 %%
+%% Tools run in rounds (rounds/5): after each, the model sees the results
+%% and either calls another tool or answers, for up to ?MAX_ROUNDS. One
+%% status message in the chat is edited as the rounds go ("Step 2 of up to
+%% 4: where_is..."), and "typing..." shows while the model thinks.
+%%
 %% Resilience: everything that can fail while answering is contained, so
 %% this process (and with it the conversation) survives it --
 %%   - each tool call runs under inky_task, so a crashing or hanging tool
@@ -19,7 +24,7 @@
 -export([start_link/0, ask/2]).
 -export([init/1, handle_call/3, handle_cast/2]).
 -ifdef(TEST).
--export([trim/2]).
+-export([trim/2, new_calls/2, call_summary/1, status_text/4, answer_text/1, adds_to/2]).
 -endif.
 
 %% Extra attempts when Ollama returns neither text nor a tool call.
@@ -31,12 +36,25 @@
 %% One tool call may take this long before it counts as failed.
 -define(TOOL_TIMEOUT, 60000).
 -define(STREAM_TIMEOUT, 280000).
+%% Tool rounds per message: the model may look at results and call another
+%% tool this many times in all, then has to answer.
+-define(MAX_ROUNDS, 4).
 
 -record(state, {
     history = [],
     %% {ChatId, inky_controllers:request()}: an action from the last reply
     %% waiting for the user's yes.
     pending
+}).
+
+%% One message's tool rounds.
+-record(loop, {
+    round = 1,
+    status,             %% Telegram message id of the progress message
+    steps = [],         %% one summary per round, oldest first
+    done = [],          %% {Name, Args} of every call made, never repeated
+    shown = [],         %% texts already sent, newest first
+    unrelayed = []      %% {interpret, ToolMsg, Name} the model must still relay
 }).
 
 %% --- API ---
@@ -135,13 +153,15 @@ observe_reply(ChatId, Text) ->
                              text => Text, said_at => erlang:system_time(second)}).
 
 %% --- Interaction logic ---
-%% Streams a response; if the model asks for a tool call, run it locally.
-%% What happens to the result then depends on the tool: most send their
-%% output to the user verbatim, because it is already exact and must not
-%% be paraphrased. Tools whose inky_tool:interpret/0 returns true (today,
-%% sensor_tool) get a second round-trip through the model so their dense
-%% columns of numbers arrive as a sentence -- unless that result came back
-%% as {formatted, _} or {preformatted, _}, which are always sent as-is.
+%% Streams a response; if the model asks for a tool call, run it locally
+%% and go round (rounds/5). What happens to each result depends on the
+%% tool: most send their output to the user verbatim, because it is
+%% already exact and must not be paraphrased. Tools whose
+%% inky_tool:interpret/0 returns true (today, sensor_tool) are relayed by
+%% the model instead, so their dense columns of numbers arrive as a
+%% sentence -- unless that result came back as {formatted, _} or
+%% {preformatted, _}, which are always sent as-is. Either way the model
+%% sees every result, and may call another tool before it answers.
 %%
 %% Returns {ok, WhatWasSaid, Pending}: the text to keep in history, and an
 %% action held for a yes (or undefined).
@@ -167,37 +187,192 @@ process_interaction(ChatId, Messages, Retries) ->
                     after_answer(ChatId, FullText)
             end;
         {tool_call, ToolCalls, AssistantMsg} ->
-            case lists:partition(fun({Mode, _, _}) -> is_tuple(Mode) end,
-                                 execute_tools(ToolCalls)) of
-                {[], Results} ->
-                    tool_results(ChatId, Messages, AssistantMsg, Results);
-                {[{{confirm, Req}, #{<<"content">> := Prompt}, _} | _], Done} ->
-                    %% An action waiting for a yes. Results that did come
-                    %% back go out as-is; only the first held action is kept.
-                    Shown = show_results(ChatId, Done),
-                    send(ChatId, Prompt),
-                    {ok, join([Shown, Prompt]), {ChatId, Req}}
-            end;
+            rounds(ChatId, Messages, ToolCalls, AssistantMsg, #loop{});
         {error, Reason} ->
             {error, Reason}
     end.
 
-%% Every tool result came back (none waiting for a yes).
-tool_results(ChatId, Messages, AssistantMsg, Results) ->
-    case lists:partition(fun({Mode, _, _}) -> Mode =:= interpret end, Results) of
-        {[], _} ->
-            %% Only the text sent is kept, not the tool_calls/tool-role
-            %% messages: keeping those primes the model to re-invoke the
-            %% tool on later, unrelated messages.
-            {ok, show_results(ChatId, Results), undefined};
-        {ToInterpret, ToShow} ->
-            %% Mixed calls: the exact output goes out first, then the
-            %% model's account of the rest.
-            Shown = show_results(ChatId, ToShow),
-            Said = interpret_result(ChatId, Messages, AssistantMsg,
-                                    [Msg || {_, Msg, _} <- ToInterpret], instruction(ToInterpret)),
-            {ok, join([Shown, Said]), undefined}
+%% One round: run the calls the model asked for (none it already made),
+%% send the exact results, then show the model everything and let it call
+%% again or answer. The last round gets no tools, so it must answer.
+%% Returns {ok, WhatWasSaid, Pending} like process_interaction/3.
+rounds(ChatId, Messages, Calls, AssistantMsg, L0) ->
+    case new_calls(Calls, L0#loop.done) of
+        [] ->
+            %% Only repeats: the model is going round in circles.
+            wrap_up(ChatId, L0, <<>>, done);
+        New ->
+            L = progress(ChatId, L0#loop{steps = L0#loop.steps ++ [call_summary(New)]}),
+            Done = L#loop.done ++ [call_key(C) || C <- New],
+            Results = execute_tools(New),
+            case lists:partition(fun({Mode, _, _}) -> is_tuple(Mode) end, Results) of
+                {[{{confirm, Req}, #{<<"content">> := Prompt}, _} | _], Finished} ->
+                    %% An action waiting for a yes. Results that did come
+                    %% back go out as-is; only the first held action is kept.
+                    Shown = show_results(ChatId, Finished),
+                    send(ChatId, Prompt),
+                    status(ChatId, L, waiting),
+                    {ok, join(lists:reverse(L#loop.shown) ++ [Shown, Prompt]), {ChatId, Req}};
+                {[], _} ->
+                    {Interp, Exact} = lists:partition(fun({M, _, _}) -> M =:= interpret end, Results),
+                    Shown = show_results(ChatId, Exact),
+                    Context = Messages ++ [AssistantMsg] ++ [Msg || {_, Msg, _} <- Results],
+                    next_round(ChatId, Context,
+                               L#loop{done = Done, shown = [Shown | L#loop.shown],
+                                      unrelayed = L#loop.unrelayed ++ Interp})
+            end
     end.
+
+%% Hand the model the results. Quiet: nothing streams to the chat until we
+%% know it is an answer, not another call or a bare DONE.
+next_round(ChatId, Context, #loop{round = Round} = L) ->
+    Mode = case Round >= ?MAX_ROUNDS of
+               true -> no_tools;
+               false -> offer_tools
+           end,
+    inky_telegram:typing(ChatId),
+    case stream(quiet, Context ++ continue_instruction(L, Mode), Mode) of
+        {tool_call, Calls, AssistantMsg} when Mode =:= offer_tools ->
+            rounds(ChatId, Context, Calls, AssistantMsg, L#loop{round = Round + 1});
+        {tool_call, _, _} ->
+            wrap_up(ChatId, L, <<>>, limit);
+        {ok, Text} ->
+            case {answer_text(Text), adds_to(L#loop.unrelayed, L#loop.done)} of
+                {<<>>, _} -> wrap_up(ChatId, L, <<>>, end_state(Mode));
+                {Answer, false} ->
+                    io:format("OLLAMA: dropped a retelling of the one exact result: ~ts~n",
+                              [string:slice(Answer, 0, 80)]),
+                    wrap_up(ChatId, L, <<>>, end_state(Mode));
+                {Answer, true} ->
+                    send(ChatId, Answer),
+                    wrap_up(ChatId, L#loop{unrelayed = []}, Answer, end_state(Mode))
+            end;
+        {error, Reason} ->
+            io:format("OLLAMA: round ~p failed: ~p~n", [Round, Reason]),
+            wrap_up(ChatId, L, <<>>, failed)
+    end.
+
+%% Whether the model's closing text is worth sending. Not after a single
+%% call whose exact result is already in the chat: the model only retells
+%% it (qwen2.5 did so for the weather, ignoring "reply DONE"), and the
+%% user gets it twice. After several calls the text ties them together;
+%% a reading to interpret has to be put into words.
+-spec adds_to(Unrelayed :: list(), Done :: list()) -> boolean().
+adds_to([_ | _], _Done) -> true;
+adds_to([], Done) -> length(Done) > 1.
+
+end_state(no_tools) -> limit;
+end_state(offer_tools) -> done.
+
+%% Readings the model never put into words go out as they are: a
+%% wrong-looking answer beats silence.
+wrap_up(ChatId, #loop{unrelayed = Unrelayed} = L, Said, End) ->
+    Unrelayed =/= [] andalso io:format("OLLAMA: readings not relayed, sending raw~n"),
+    Raw = join([show_result(ChatId, C) || {_, #{<<"content">> := C}, _} <- Unrelayed]),
+    status(ChatId, L, End),
+    {ok, join(lists:reverse(L#loop.shown) ++ [Raw, Said]), undefined}.
+
+%% What the model is told after each round. Results it must relay get that
+%% tool's instruction (quote figures exactly); results already sent as
+%% they are must not be repeated, and DONE says there's nothing to add.
+continue_instruction(#loop{unrelayed = Unrelayed}, Mode) ->
+    Next = case Mode of
+               offer_tools ->
+                   <<"The results of the tools you called are above. If answering the "
+                     "user's latest message still needs information another tool can "
+                     "give, call that tool now; never repeat a call you have already "
+                     "made. Otherwise answer the user now, using these results.">>;
+               no_tools ->
+                   <<"The results of the tools you called are above. Answer the user "
+                     "now, using these results.">>
+           end,
+    Relay = case Unrelayed of
+                [] -> [message(<<"system">>,
+                               <<"The user has already been shown every result above exactly "
+                                 "as written. Do not repeat or summarise them. If they already "
+                                 "answer the message, reply with only the word DONE.">>)];
+                _ -> [instruction(Unrelayed)]
+            end,
+    [message(<<"system">>, Next) | Relay].
+
+%% The model's final text, or <<>> for nothing to send (empty, or DONE).
+-spec answer_text(binary()) -> binary().
+answer_text(Text) ->
+    T = string:trim(Text),
+    case string:lowercase(string:trim(T, both, " .!*`\"'")) of
+        <<"done">> -> <<>>;
+        _ -> T
+    end.
+
+%% Calls not made before (nor twice in this round), in order.
+-spec new_calls([map()], [{binary(), map()}]) -> [map()].
+new_calls(Calls, Done) ->
+    {New, _} = lists:foldl(fun(C, {Acc, Seen}) ->
+                                   K = call_key(C),
+                                   case lists:member(K, Seen) of
+                                       true -> {Acc, Seen};
+                                       false -> {[C | Acc], [K | Seen]}
+                                   end
+                           end, {[], Done}, Calls),
+    lists:reverse(New).
+
+call_key(#{<<"function">> := Fn}) -> {maps:get(<<"name">>, Fn, <<"?">>), arguments(Fn)};
+call_key(Other) -> {<<"?">>, Other}.
+
+%% "read_sensor (appliances), where_is" -- the values, not the keys, short.
+-spec call_summary([map()]) -> binary().
+call_summary(Calls) ->
+    iolist_to_binary(lists:join(", ", [one_call(call_key(C)) || C <- Calls])).
+
+one_call({Name, Args}) ->
+    case [arg_text(V) || V <- maps:values(Args), arg_text(V) =/= <<>>] of
+        [] -> Name;
+        Vs -> [Name, " (", cut(iolist_to_binary(lists:join(", ", Vs)), 30), ")"]
+    end.
+
+arg_text(V) when is_binary(V) -> V;
+arg_text(V) when is_number(V); is_atom(V) -> iolist_to_binary(io_lib:format("~p", [V]));
+arg_text(_) -> <<>>.
+
+cut(B, Max) ->
+    case string:length(B) =< Max of
+        true -> B;
+        false -> [string:slice(B, 0, Max - 1), <<"\x{2026}"/utf8>>]
+    end.
+
+%% The progress message: sent at the first round, edited after.
+progress(ChatId, #loop{status = undefined} = L) ->
+    case inky_telegram:send_status(ChatId, status_text(running, L#loop.steps, L#loop.round, ?MAX_ROUNDS)) of
+        {ok, Id} -> L#loop{status = Id};
+        {error, _} -> L
+    end;
+progress(ChatId, L) ->
+    status(ChatId, L, running),
+    L.
+
+status(_ChatId, #loop{status = undefined}, _State) -> ok;
+status(ChatId, #loop{status = Id, steps = Steps, round = Round}, State) ->
+    inky_telegram:edit_text(ChatId, Id, status_text(State, Steps, Round, ?MAX_ROUNDS)).
+
+%% State: running | done | limit | waiting | failed.
+-spec status_text(atom(), [binary()], pos_integer(), pos_integer()) -> binary().
+status_text(State, Steps, Round, Max) ->
+    N = length(Steps),
+    Head = case State of
+               running -> ["\x{1F527} Working: step ", integer_to_list(Round), " of up to ",
+                           integer_to_list(Max)];
+               done -> ["\x{2705} Done in ", plural(N, "step")];
+               limit -> ["\x{26A0}\x{FE0F} Stopped at the ", integer_to_list(Max), "-step limit"];
+               waiting -> ["\x{23F8}\x{FE0F} Waiting for your yes, after ", plural(N, "step")];
+               failed -> ["\x{26A0}\x{FE0F} The model failed after ", plural(N, "step")]
+           end,
+    Lines = [[integer_to_list(I), ". ", S,
+              case State =:= running andalso I =:= N of true -> "\x{2026}"; false -> "" end]
+             || {I, S} <- lists:zip(lists:seq(1, N), Steps)],
+    unicode:characters_to_binary(lists:join("\n", [Head | Lines])).
+
+plural(1, Word) -> ["1 ", Word];
+plural(N, Word) -> [integer_to_list(N), " ", Word, "s"].
 
 join(Texts) ->
     iolist_to_binary(lists:join(<<"\n\n">>, [T || T <- Texts, T =/= <<>>])).
@@ -240,26 +415,6 @@ show_results(ChatId, Results) ->
                               end)
           || {Mode, #{<<"content">> := Text}, _Name} <- Results]).
 
-%% Feed the tool output back for a second pass, streamed to the user as
-%% prose. Tools are NOT offered on this call: handing the model the same
-%% tool list while it looks at that tool's output invites it to call it
-%% again. If the pass fails, comes back empty, or still wants a tool, the
-%% raw reading is sent instead: a wrong-looking answer beats silence.
-interpret_result(ChatId, Messages, AssistantMsg, ToolResults, Instruction) ->
-    Raw = fun(Why) ->
-              io:format("OLLAMA: interpretation ~s, sending raw~n", [Why]),
-              join([show_result(ChatId, C) || #{<<"content">> := C} <- ToolResults])
-          end,
-    case stream(ChatId, Messages ++ [AssistantMsg] ++ ToolResults ++ [Instruction], no_tools) of
-        {ok, FullText} ->
-            case string:trim(FullText) of
-                <<>> -> Raw("came back empty");
-                Trimmed -> Trimmed
-            end;
-        {tool_call, _Calls, _Msg} -> Raw("asked for another tool");
-        {error, Reason} -> Raw(io_lib:format("failed (~p)", [Reason]))
-    end.
-
 %% The first interpreted tool's own instruction if it has one (read_file
 %% asks for an answer about code, not a reading of numbers).
 instruction(ToInterpret) ->
@@ -283,6 +438,8 @@ interpret_instruction() ->
 message(Role, Content) ->
     #{<<"role">> => Role, <<"content">> => Content}.
 
+%% `quiet' collects a round's text without sending it (see next_round/3).
+send(quiet, _Text) -> ok;
 send(ChatId, Text) ->
     inky_telegram:send(ChatId, Text).
 
