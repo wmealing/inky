@@ -28,3 +28,6 @@ data/
 priv/version
 samsung-token.txt
 foo.md
+
+# Query/answer log (conversation_log, relative to the run directory)
+conversations/

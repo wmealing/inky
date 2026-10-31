@@ -40,7 +40,7 @@ else
 SSH = ssh $(SSH_OPTS) $(NUC)
 endif
 
-RSYNC_EXCLUDES = --exclude _build --exclude data --exclude logs --exclude log \
+RSYNC_EXCLUDES = --exclude _build --exclude data --exclude conversations --exclude logs --exclude log \
                  --exclude .git --exclude '*.beam' --exclude erl_crash.dump
 
 .PHONY: deploy deploy-full stamp sync build status version logs restart stop start test \

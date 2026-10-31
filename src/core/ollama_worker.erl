@@ -21,7 +21,7 @@
 %%   - anything else that goes wrong answering one message is logged and
 %%     apologised for, and the history stays as it was before the message.
 
--export([start_link/0, ask/2, last_reply/0, clear/0]).
+-export([start_link/0, ask/2, ask/3, last_reply/0, clear/0]).
 -export([init/1, handle_call/3, handle_cast/2]).
 -ifdef(TEST).
 -export([trim/2, new_calls/2, call_summary/1, status_text/4, answer_text/1, adds_to/2]).
@@ -63,7 +63,13 @@ start_link() ->
 
 -spec ask(integer(), binary()) -> ok.
 ask(ChatId, Question) ->
-    gen_server:cast(?MODULE, {ask, ChatId, Question}).
+    ask(ChatId, Question, #{}).
+
+%% Meta: user, asked_at (ms), for conversation_log, which gets the question
+%% and the answer once it is complete.
+-spec ask(integer(), binary(), map()) -> ok.
+ask(ChatId, Question, Meta) ->
+    gen_server:cast(?MODULE, {ask, ChatId, Question, Meta}).
 
 %% The newest thing the bot said in the conversation, for "save this to
 %% learning.md" (save_reply), which must write exactly that, not the
@@ -112,45 +118,68 @@ handle_call(last_reply, _From, #state{history = History} = State) ->
 handle_call(_Request, _From, State) ->
     {reply, {error, unknown_call}, State}.
 
-handle_cast({ask, ChatId, Question}, State) ->
+handle_cast({ask, ChatId, Question, Meta}, State) ->
+    At = maps:get(asked_at, Meta, erlang:system_time(millisecond)),
+    Log = fun(Entry) ->
+                  conversation_log:record(
+                    maps:merge(#{question => Question, chat => ChatId, asked_at => At,
+                                 by => iolist_to_binary(["model (", ollama:model(), ")"]),
+                                 took_ms => erlang:system_time(millisecond) - At},
+                               maps:merge(maps:with([user], Meta), Entry)))
+          end,
     try answer_message(ChatId, Question, State) of
-        #state{history = History} = New -> {noreply, New#state{history = trim(History, ?HISTORY_MAX)}}
+        {#state{history = History} = New, Entry} ->
+            Log(Entry),
+            {noreply, New#state{history = trim(History, ?HISTORY_MAX)}}
     catch
         Class:Reason:Stack ->
             io:format("OLLAMA: answering ~p failed: ~p:~p~n~p~n",
                       [Question, Class, Reason, Stack]),
-            send(ChatId, <<"Sorry, that failed on my side (it's in the log).">>),
+            Sorry = <<"Sorry, that failed on my side (it's in the log).">>,
+            send(ChatId, Sorry),
+            Log(#{answer => Sorry, error => iolist_to_binary(io_lib:format("~p:~p", [Class, Reason]))}),
             {noreply, State#state{pending = undefined}}
     end.
 
 %% A yes carries out the held action; anything else drops it and is
 %% answered as usual. A compound message is answered a part at a time.
+%% Returns {NewState, LogEntry}: what conversation_log records beyond the
+%% question (answer, steps, parts, error).
 answer_message(ChatId, Question, #state{pending = {ChatId, Req}} = State) ->
     case is_yes(Question) of
         true ->
             Output = show_result(ChatId, inky_controllers:perform(Req)),
-            remember(State#state{pending = undefined}, Question, Output, undefined);
+            {remember(State#state{pending = undefined}, Question, Output, undefined),
+             #{answer => Output, steps => [<<"the action held for a yes">>]}};
         false ->
             answer_message(ChatId, Question, State#state{pending = undefined})
     end;
 answer_message(ChatId, Question, State) ->
     Parts = inky_split:parts(Question),
-    {Said, Pending} = lists:foldl(fun(Part, Acc) -> answer_part(ChatId, Part, State, Acc) end,
-                                  {[], undefined}, Parts),
+    {Said, Pending, Steps, Errors} =
+        lists:foldl(fun(Part, Acc) -> answer_part(ChatId, Part, State, Acc) end,
+                    {[], undefined, [], []}, Parts),
     Reply = iolist_to_binary(lists:join(<<"\n\n">>, lists:reverse(Said))),
     New = remember(State#state{pending = undefined}, Question, Reply, Pending),
     observe_reply(ChatId, Reply),
-    New.
+    Sent = iolist_to_binary(lists:join(<<"\n\n">>, [R || R <- [Reply | Errors], R =/= <<>>])),
+    {New, maps:merge(#{answer => Sent, steps => Steps, parts => Parts},
+                     case Errors of
+                         [] -> #{};
+                         _ -> #{error => iolist_to_binary(lists:join(<<"; ">>, Errors))}
+                     end)}.
 
 %% Each part is answered as if asked alone, against the history as it stood
 %% before the message, so it gets its own tools and the model one thing to
 %% do. The first action held for a yes wins.
-answer_part(ChatId, Part, #state{history = History}, {Said, Held}) ->
+answer_part(ChatId, Part, #state{history = History}, {Said, Held, Steps, Errors}) ->
     case process_interaction(ChatId, History ++ [message(<<"user">>, Part)]) of
-        {ok, Text, Pending} -> {[Text | Said], first_held(Held, Pending)};
+        {ok, Text, Pending, PartSteps} ->
+            {[Text | Said], first_held(Held, Pending), Steps ++ PartSteps, Errors};
         {error, Reason} ->
-            send(ChatId, iolist_to_binary(io_lib:format("Ollama error: ~p", [Reason]))),
-            {Said, Held}
+            Error = iolist_to_binary(io_lib:format("Ollama error: ~p", [Reason])),
+            send(ChatId, Error),
+            {Said, Held, Steps, Errors ++ [Error]}
     end.
 
 %% History records the message as asked and everything said back -- but
@@ -188,7 +217,7 @@ observe_reply(ChatId, Text) ->
 %% {preformatted, _}, which are always sent as-is. Either way the model
 %% sees every result, and may call another tool before it answers.
 %%
-%% Returns {ok, WhatWasSaid, Pending}: the text to keep in history, and an
+%% Returns {ok, WhatWasSaid, Pending, Steps}: the text to keep in history, an
 %% action held for a yes (or undefined).
 process_interaction(ChatId, Messages) ->
     process_interaction(ChatId, Messages, ?EMPTY_RETRIES).
@@ -207,7 +236,7 @@ process_interaction(ChatId, Messages, Retries) ->
                     %% Not kept in history: a blank or apologetic turn there
                     %% only primes the model to repeat it.
                     send(ChatId, <<"(The model gave an empty reply. Try asking again.)">>),
-                    {ok, <<>>, undefined};
+                    {ok, <<>>, undefined, []};
                 _ ->
                     after_answer(ChatId, FullText)
             end;
@@ -220,7 +249,7 @@ process_interaction(ChatId, Messages, Retries) ->
 %% One round: run the calls the model asked for (none it already made),
 %% send the exact results, then show the model everything and let it call
 %% again or answer. The last round gets no tools, so it must answer.
-%% Returns {ok, WhatWasSaid, Pending} like process_interaction/3.
+%% Returns {ok, WhatWasSaid, Pending, Steps} like process_interaction/3.
 rounds(ChatId, Messages, Calls, AssistantMsg, L0) ->
     case new_calls(Calls, L0#loop.done) of
         [] ->
@@ -237,7 +266,8 @@ rounds(ChatId, Messages, Calls, AssistantMsg, L0) ->
                     Shown = show_results(ChatId, Finished),
                     send(ChatId, Prompt),
                     status(ChatId, L, waiting),
-                    {ok, join(lists:reverse(L#loop.shown) ++ [Shown, Prompt]), {ChatId, Req}};
+                    {ok, join(lists:reverse(L#loop.shown) ++ [Shown, Prompt]), {ChatId, Req},
+                     L#loop.steps};
                 {[], _} ->
                     {Interp, Exact} = lists:partition(fun({M, _, _}) -> M =:= interpret end, Results),
                     Shown = show_results(ChatId, Exact),
@@ -295,7 +325,7 @@ wrap_up(ChatId, #loop{unrelayed = Unrelayed} = L, Said, End) ->
     Unrelayed =/= [] andalso io:format("OLLAMA: readings not relayed, sending raw~n"),
     Raw = join([show_result(ChatId, C) || {_, #{<<"content">> := C}, _} <- Unrelayed]),
     status(ChatId, L, End),
-    {ok, join(lists:reverse(L#loop.shown) ++ [Raw, Said]), undefined}.
+    {ok, join(lists:reverse(L#loop.shown) ++ [Raw, Said]), undefined, L#loop.steps}.
 
 %% What the model is told after each round. Results it must relay get that
 %% tool's instruction (quote figures exactly); results already sent as
@@ -415,14 +445,15 @@ join(Texts) ->
 after_answer(ChatId, FullText) ->
     case execute_tool:fenced(FullText) of
         none ->
-            {ok, FullText, undefined};
+            {ok, FullText, undefined, []};
         {ok, Script} ->
             case inky_controllers:request(execute_tool:name(), execute_tool:script_args(Script)) of
                 {confirm, Prompt, Req} ->
                     send(ChatId, Prompt),
-                    {ok, FullText, {ChatId, Req}};
+                    {ok, FullText, {ChatId, Req}, [<<"execute_file (from the reply)">>]};
                 Result ->
-                    {ok, join([FullText, show_result(ChatId, Result)]), undefined}
+                    {ok, join([FullText, show_result(ChatId, Result)]), undefined,
+                     [<<"execute_file (from the reply)">>]}
             end
     end.
 

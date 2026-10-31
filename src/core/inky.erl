@@ -165,31 +165,43 @@ notice(Id, ChatId, Text) ->
 %% | {reply_keyboard, Text, Rows} | pass,
 %% where Ctx is #{chat := ChatId, user := Username, reply_to := Text | undefined},
 %% reply_to being the text of the message this one replies to.
+%% Each is {Name, Handler}; the name is what conversation_log records as
+%% having answered.
 routes() ->
-    [fun bravia_remote:reply/2,                                %% text for the TV
-     fun command/2,
-     fun reminder:handle/2,                                    %% "remind me to ..."
-     fun save_reply:handle/2,                                  %% "save this to learning.md"
-     fun device_tool:handle/2,                                 %% "list all devices"
-     fun bt_tool:handle/2,                                     %% "what bluetooth devices..."
-     fun bravia_command:handle/2,                              %% /tv
-     fun cast_command:handle/2,                                %% /hub
-     fun(T, #{user := U}) -> track_chat:handle(T, U) end,    %% "graviton belongs to athene"
-     fun run_command/2].            %% "run date -u", so the model can't invent output
+    [{<<"tv text">>, fun bravia_remote:reply/2},              %% text for the TV
+     {<<"command">>, fun command/2},
+     {<<"reminder">>, fun reminder:handle/2},                  %% "remind me to ..."
+     {<<"save_reply">>, fun save_reply:handle/2},              %% "save this to learning.md"
+     {<<"devices">>, fun device_tool:handle/2},                %% "list all devices"
+     {<<"bluetooth">>, fun bt_tool:handle/2},                  %% "what bluetooth devices..."
+     {<<"/tv">>, fun bravia_command:handle/2},
+     {<<"/hub">>, fun cast_command:handle/2},
+     {<<"track_chat">>, fun(T, #{user := U}) -> track_chat:handle(T, U) end},  %% "graviton belongs to athene"
+     {<<"run">>, fun run_command/2}].   %% "run date -u", so the model can't invent output
 
-route(Text, #{chat := ChatId} = Ctx) ->
+%% The model answers what no handler takes, and logs it itself, once its
+%% answer is complete.
+route(Text, #{chat := ChatId, user := User} = Ctx) ->
+    At = erlang:system_time(millisecond),
     case first_answer(routes(), Text, Ctx) of
-        {reply, Reply} -> inky_telegram:send(ChatId, Reply);
-        {reply_pre, Reply} -> inky_telegram:send_pre(ChatId, Reply);
-        {reply_keyboard, Reply, Rows} -> inky_telegram:send_keyboard(ChatId, Reply, Rows);
-        pass -> ollama_worker:ask(ChatId, Text)
+        {Name, Answer} ->
+            Reply = case Answer of
+                        {reply, R} -> inky_telegram:send(ChatId, R), R;
+                        {reply_pre, R} -> inky_telegram:send_pre(ChatId, R), R;
+                        {reply_keyboard, R, Rows} -> inky_telegram:send_keyboard(ChatId, R, Rows), R
+                    end,
+            conversation_log:record(#{question => Text, answer => unicode:characters_to_binary(Reply),
+                                      by => Name, user => User, chat => ChatId, asked_at => At,
+                                      took_ms => erlang:system_time(millisecond) - At});
+        pass ->
+            ollama_worker:ask(ChatId, Text, #{user => User, asked_at => At})
     end.
 
 first_answer([], _Text, _Ctx) -> pass;
-first_answer([Handler | Rest], Text, Ctx) ->
+first_answer([{Name, Handler} | Rest], Text, Ctx) ->
     case Handler(Text, Ctx) of
         pass -> first_answer(Rest, Text, Ctx);
-        Answer -> Answer
+        Answer -> {Name, Answer}
     end.
 
 command(Text, _Ctx) ->
