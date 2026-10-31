@@ -19,3 +19,8 @@ long_table_splits_between_lines_test() ->
     [?assert(byte_size(P) =< 4000) || P <- Parts],
     %% Nothing lost or reordered, and no line cut in half.
     ?assertEqual(Table, iolist_to_binary(lists:join(<<"\n">>, Parts))).
+
+markup_test() ->
+    ?assertEqual(#{inline_keyboard => [[#{text => <<"▶️"/utf8>>, callback_data => <<"tv:k:Play">>},
+                                        #{text => <<"OK">>, callback_data => <<"tv:k:Confirm">>}]]},
+                 inky_telegram:markup([[{"▶️", <<"tv:k:Play">>}, {"OK", <<"tv:k:Confirm">>}]])).

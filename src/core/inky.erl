@@ -8,7 +8,7 @@
 
 %% API
 -export([start_link/0]).
--export([poll_check/3, text_message/1]).  % pure, for tests
+-export([poll_check/3, text_message/1, callback_query/1]).  % pure, for tests
 
 %% gen_server callbacks
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2,
@@ -83,7 +83,19 @@ handle_info({pe4kin_update, _, Update}, State) ->
                         inky_telegram:send(ChatId, <<"Sorry, that failed on my side (it's in the log).">>)
             end;
         ignore ->
-            io:format("INFO: ignoring update that isn't a text message~n")
+            case callback_query(Update) of
+                {ok, Id, Data, Username, Where} ->
+                    try
+                        handle_callback(Id, Data, Username, Where)
+                    catch
+                        Class:Reason:Stack ->
+                            io:format("ERROR: handling button ~p from ~p: ~p:~p~n~p~n",
+                                      [Data, Username, Class, Reason, Stack]),
+                            inky_telegram:answer_callback(Id, <<"That failed on my side (it's in the log).">>)
+                    end;
+                ignore ->
+                    io:format("INFO: ignoring update that isn't a text message~n")
+            end
     end,
     {noreply, State};
 
@@ -106,12 +118,46 @@ handle_message(ChatId, Text, Username, Message) ->
             inky_telegram:send(ChatId, <<"NOT VALID USER - STOP SENDING MESSAGES HERE">>)
     end.
 
+%% A button under one of our messages was pressed (the TV remote). Telegram
+%% wants an answer to every press, even a stale or unknown one, or the
+%% button spins.
+handle_callback(Id, Data, Username, Where) ->
+    io:format("BUTTON: ~p from ~p~n", [Data, Username]),
+    case {validate:for(Username), Where} of
+        {false, _} ->
+            inky_telegram:answer_callback(Id, <<"Not allowed.">>);
+        {true, undefined} ->
+            inky_telegram:answer_callback(Id, <<>>);
+        {true, {ChatId, MessageId}} ->
+            case bravia_remote:callback(Data, #{chat => ChatId, user => Username}) of
+                {answer, Notice} ->
+                    notice(Id, ChatId, Notice);
+                {answer, Notice, Rows} ->
+                    inky_telegram:edit_keyboard(ChatId, MessageId, Rows),
+                    notice(Id, ChatId, Notice);
+                pass ->
+                    inky_telegram:answer_callback(Id, <<>>)
+            end
+    end.
+
+%% Telegram's notice holds 200 characters; anything longer (setup advice)
+%% goes to the chat instead.
+notice(Id, ChatId, Text) ->
+    case string:length(Text) > 200 of
+        true ->
+            inky_telegram:answer_callback(Id, <<>>),
+            inky_telegram:send(ChatId, Text);
+        false ->
+            inky_telegram:answer_callback(Id, Text)
+    end.
+
 %% The handlers a message is offered to, in order; the first that doesn't
 %% `pass' answers it, and the model gets whatever none of them take. Fixed
 %% commands come first, then anything that changes state (which must not be
 %% left to the model: small models drop tool calls).
 %%
-%% A handler is fun(Text, Ctx) -> {reply, Text} | {reply_pre, Text} | pass,
+%% A handler is fun(Text, Ctx) -> {reply, Text} | {reply_pre, Text}
+%% | {reply_keyboard, Text, Rows} | pass,
 %% where Ctx is #{chat := ChatId, user := Username}.
 routes() ->
     [fun command/2,
@@ -126,6 +172,7 @@ route(Text, #{chat := ChatId} = Ctx) ->
     case first_answer(routes(), Text, Ctx) of
         {reply, Reply} -> inky_telegram:send(ChatId, Reply);
         {reply_pre, Reply} -> inky_telegram:send_pre(ChatId, Reply);
+        {reply_keyboard, Reply, Rows} -> inky_telegram:send_keyboard(ChatId, Reply, Rows);
         pass -> ollama_worker:ask(ChatId, Text)
     end.
 
@@ -161,6 +208,23 @@ text_message(#{<<"message">> := #{<<"chat">> := #{<<"id">> := ChatId},
                end,
     {ok, ChatId, Text, Username, Message};
 text_message(_) ->
+    ignore.
+
+%% A button press: the callback's id (to answer it), its data, who pressed
+%% it, and {ChatId, MessageId} of the message it was under (undefined if
+%% Telegram left that out, as it does for very old messages).
+callback_query(#{<<"callback_query">> := #{<<"id">> := Id, <<"data">> := Data} = Q})
+  when is_binary(Id), is_binary(Data) ->
+    Username = case Q of
+                   #{<<"from">> := #{<<"username">> := U}} when is_binary(U) -> U;
+                   _ -> <<>>
+               end,
+    Where = case Q of
+                #{<<"message">> := #{<<"chat">> := #{<<"id">> := C}, <<"message_id">> := M}} -> {C, M};
+                _ -> undefined
+            end,
+    {ok, Id, Data, Username, Where};
+callback_query(_) ->
     ignore.
 terminate(_Reason, _State) ->
     ok.

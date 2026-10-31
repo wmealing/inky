@@ -9,6 +9,11 @@
 %% volume, inputs) need the pre-shared key set on the TV under
 %% Network > Home network > IP control, sent as the X-Auth-PSK header.
 %%
+%% Remote-control keys (Play, Pause, Return...) go another way: the TV lists
+%% its keys and their IRCC codes (getRemoteControllerInfo, no key needed),
+%% and a press is a SOAP request to /sony/IRCC carrying the code, with the
+%% key.
+%%
 %% Settings (inky app env):
 %%   {bravia, [{host, "192.168.1.170"},   %% or {mac, "48:5f:99:88:1c:7f"}:
 %%             {psk, "..."}]}              %% the tracker finds its IP
@@ -19,8 +24,10 @@
 -export([power/0, volume/0, playing/0, inputs/0, all_inputs/0, model/0, apps/0]).
 %% Controls: all need the key (auth level `generic').
 -export([set_power/1, set_volume/1, set_mute/1, play/1, open_app/1]).
+-export([remote_keys/0, press/1]).
 %% Pure, for tests.
--export([parse_power/1, parse_volume/1, parse_playing/1, parse_inputs/1, error_reason/1]).
+-export([parse_power/1, parse_volume/1, parse_playing/1, parse_inputs/1, parse_remote_keys/1,
+         error_reason/1]).
 
 -define(HTTP_OPTS, [with_body, {pool, false}, {connect_timeout, 3000}, {recv_timeout, 5000}]).
 
@@ -110,6 +117,46 @@ play(Uri) ->
 -spec open_app(binary()) -> ok | error().
 open_app(Uri) ->
     done(call(<<"appControl">>, <<"setActiveApp">>, [#{<<"uri">> => Uri, <<"data">> => <<>>}])).
+
+%% The remote's keys as this TV names them: [{<<"Play">>, Code}, ...].
+-spec remote_keys() -> {ok, [{binary(), binary()}]} | error().
+remote_keys() ->
+    then(call(<<"system">>, <<"getRemoteControllerInfo">>, []), fun parse_remote_keys/1).
+
+%% Press one remote key, by its IRCC code (from remote_keys/0).
+-spec press(binary()) -> ok | error().
+press(Code) ->
+    case address() of
+        undefined -> {error, not_configured};
+        Host -> ircc(Host, Code)
+    end.
+
+ircc(Host, Code) ->
+    Url = iolist_to_binary(["http://", Host, "/sony/IRCC"]),
+    Body = iolist_to_binary(
+             ["<?xml version=\"1.0\"?>"
+              "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
+              "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body>"
+              "<u:X_SendIRCC xmlns:u=\"urn:schemas-sony-com:service:IRCC:1\">"
+              "<IRCCCode>", Code, "</IRCCCode></u:X_SendIRCC></s:Body></s:Envelope>"]),
+    Headers = [{<<"Content-Type">>, <<"text/xml; charset=UTF-8">>},
+               {<<"SOAPACTION">>, <<"\"urn:schemas-sony-com:service:IRCC:1#X_SendIRCC\"">>}
+               | [{<<"X-Auth-PSK">>, Key} || Key <- [psk()], Key =/= undefined]],
+    try hackney:request(post, Url, Headers, Body, ?HTTP_OPTS) of
+        {ok, 200, _, _} -> ok;
+        {ok, Status, _, _} when Status =:= 401; Status =:= 403 -> {error, needs_key};
+        {ok, Status, _, Resp} -> {error, {api, Status, soap_fault(Resp)}};
+        {error, Reason} -> {error, Reason}
+    catch
+        Class:Reason -> {error, {Class, Reason}}
+    end.
+
+%% A refused press answers HTTP 500 with a SOAP fault; its description, if any.
+soap_fault(Resp) ->
+    case re:run(Resp, "<errorDescription>([^<]*)<", [{capture, all_but_first, binary}]) of
+        {match, [Text]} -> Text;
+        nomatch -> <<"remote key refused">>
+    end.
 
 done({ok, _}) -> ok;
 done(Error) -> Error.
@@ -237,6 +284,12 @@ parse_inputs([Inputs | _]) when is_list(Inputs) ->
           end || #{<<"connection">> := true} = I <- Inputs,
                  not lists:prefix("extInput:widi", binary_to_list(maps:get(<<"uri">>, I, <<>>)))]};
 parse_inputs(Other) ->
+    {error, {unexpected, Other}}.
+
+%% [#{bundled, type}, [#{name, value}]]: the keys, in the TV's order.
+parse_remote_keys([_Info, Keys | _]) when is_list(Keys) ->
+    {ok, [{N, V} || #{<<"name">> := N, <<"value">> := V} <- Keys]};
+parse_remote_keys(Other) ->
     {error, {unexpected, Other}}.
 
 %%--------------------------------------------------------------------

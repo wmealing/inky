@@ -23,7 +23,23 @@ parse_test_() ->
      ?_assertEqual({input, <<"hdmi 2">>}, p(<<"input HDMI 2">>)),
      ?_assertEqual(apps, p(<<"apps">>)),
      ?_assertEqual({app, <<"netflix">>}, p(<<"app Netflix">>)),
+     ?_assertEqual({key, <<"Play">>, 1}, p(<<"play">>)),
+     ?_assertEqual({key, <<"Pause">>, 1}, p(<<"Pause">>)),
+     ?_assertEqual({key, <<"Return">>, 1}, p(<<"back">>)),
+     ?_assertEqual({key, <<"Confirm">>, 1}, p(<<"ok">>)),
+     ?_assertEqual({key, <<"Down">>, 3}, p(<<"down 3">>)),
+     ?_assertEqual({key, <<"ChannelUp">>, 1}, p(<<"channel up">>)),
+     ?_assertEqual({key, <<"mediaaudiotrack">>, 1}, p(<<"key MediaAudioTrack">>)),
+     ?_assertEqual(keys, p(<<"keys">>)),
+     ?_assertEqual({unknown, <<"down 50">>}, p(<<"down 50">>)),
+     ?_assertEqual({unknown, <<"pause now">>}, p(<<"pause now">>)),
      ?_assertEqual({unknown, <<"dance">>}, p(<<"dance">>))].
+
+match_key_test() ->
+    Keys = [{<<"Play">>, <<"p">>}, {<<"ChannelUp">>, <<"cu">>}, {<<"PowerOff">>, <<"po">>}],
+    ?assertEqual({ok, <<"ChannelUp">>, <<"cu">>}, bravia_command:match_key(<<"channel up">>, Keys)),
+    ?assertEqual({ok, <<"Play">>, <<"p">>}, bravia_command:match_key(<<"play">>, Keys)),
+    ?assertEqual(not_found, bravia_command:match_key(<<"power">>, Keys)).
 
 %% The TV's own inputs, as it lists them.
 inputs() ->

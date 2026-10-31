@@ -7,22 +7,47 @@
 %%   /tv on | off           /tv volume 20 | up | down [N]   /tv mute | unmute
 %%   /tv inputs             /tv input hdmi 2
 %%   /tv apps               /tv app netflix
+%%   /tv play | pause | stop | back | home | ok | up | down 3 | next ...
+%%   /tv keys               /tv key <any key the TV lists>
+%%   /tv remote             all of it as buttons (bravia_remote)
 %%
 %% Typed explicitly, so they act at once (no confirmation). Everything but
 %% the status and the input list needs the TV's IP-control key; without it
 %% the reply says how to set one up.
 
 -export([handle/2]).
+%% For bravia_remote, so its buttons act and word things as typing does.
+-export([run/1, problem/1]).
 %% Pure, for tests.
--export([parse/1, match_input/2, match_app/2]).
+-export([parse/1, match_input/2, match_app/2, match_key/2]).
 
 -define(STEP, 5).
+-define(MAX_PRESSES, 10).
+-define(PRESS_GAP, 300).
+
+%% Words for the remote's keys, to the TV's own names for them. Anything
+%% else the TV lists is reachable with /tv key <name>.
+-define(KEYS, [{<<"play">>, <<"Play">>}, {<<"pause">>, <<"Pause">>}, {<<"stop">>, <<"Stop">>},
+               {<<"back">>, <<"Return">>}, {<<"return">>, <<"Return">>},
+               {<<"home">>, <<"Home">>}, {<<"exit">>, <<"Exit">>},
+               {<<"ok">>, <<"Confirm">>}, {<<"select">>, <<"Confirm">>}, {<<"enter">>, <<"Confirm">>},
+               {<<"up">>, <<"Up">>}, {<<"down">>, <<"Down">>},
+               {<<"left">>, <<"Left">>}, {<<"right">>, <<"Right">>},
+               {<<"next">>, <<"Next">>}, {<<"prev">>, <<"Prev">>}, {<<"previous">>, <<"Prev">>},
+               {<<"forward">>, <<"Forward">>}, {<<"ff">>, <<"Forward">>},
+               {<<"rewind">>, <<"Rewind">>}, {<<"rw">>, <<"Rewind">>},
+               {<<"options">>, <<"Options">>}, {<<"guide">>, <<"EPG">>},
+               {<<"subtitles">>, <<"SubTitle">>}]).
 
 handle(Text, _Ctx) ->
     case re:run(string:trim(Text), "^/tv(?:@\\S+)?(?:\\s+(.*))?$",
                 [caseless, unicode, {capture, all_but_first, binary}]) of
         {match, []} -> {reply, overview()};
-        {match, [Args]} -> {reply, run(parse(Args))};
+        {match, [Args]} ->
+            case parse(Args) of
+                remote -> bravia_remote:message();
+                Cmd -> {reply, run(Cmd)}
+            end;
         nomatch -> pass
     end.
 
@@ -50,7 +75,30 @@ parse(Args) ->
         [<<"apps">>] -> apps;
         [<<"app">> | Name] when Name =/= [] -> {app, iolist_to_binary(lists:join(" ", Name))};
         [<<"open">> | Name] when Name =/= [] -> {app, iolist_to_binary(lists:join(" ", Name))};
+        [<<"keys">>] -> keys;
+        [<<"remote">>] -> remote;
+        [<<"key">> | Name] when Name =/= [] -> {key, iolist_to_binary(Name), 1};
+        [<<"press">> | Name] when Name =/= [] -> {key, iolist_to_binary(Name), 1};
+        [<<"channel">>, <<"up">>] -> {key, <<"ChannelUp">>, 1};
+        [<<"channel">>, <<"down">>] -> {key, <<"ChannelDown">>, 1};
+        Words -> remote(Words, Args)
+    end.
+
+%% "pause", "down 3".
+remote([W], Args) -> remote([W, <<"1">>], Args);
+remote([W, N], Args) ->
+    case {lists:keyfind(W, 1, ?KEYS), presses(N)} of
+        {{_, Key}, {ok, Times}} -> {key, Key, Times};
         _ -> {unknown, Args}
+    end;
+remote(_, Args) ->
+    {unknown, Args}.
+
+presses(N) ->
+    try binary_to_integer(N) of
+        T when T >= 1, T =< ?MAX_PRESSES -> {ok, T};
+        _ -> error
+    catch _:_ -> error
     end.
 
 volume([]) -> volume_status;
@@ -85,6 +133,17 @@ level(N) ->
 -spec match_input(binary(), [map()]) -> {ok, map()} | not_found | {ambiguous, [map()]}.
 match_input(Name, Inputs) ->
     best(squash(Name), [{squash(T), I} || #{title := T} = I <- Inputs]).
+
+%% A remote key by name ("channelup", "Channel Up", "ChannelUp"): exact only,
+%% since a key pressed by a partial match ("power" for "PowerOff") would be a
+%% surprise.
+-spec match_key(binary(), [{binary(), binary()}]) -> {ok, binary(), binary()} | not_found.
+match_key(Name, Keys) ->
+    Want = squash(Name),
+    case [{N, C} || {N, C} <- Keys, squash(N) =:= Want] of
+        [{N, C} | _] -> {ok, N, C};
+        [] -> not_found
+    end.
 
 -spec match_app(binary(), [map()]) -> {ok, map()} | not_found | {ambiguous, [map()]}.
 match_app(Name, Apps) ->
@@ -170,6 +229,33 @@ act({app, Name}) ->
                 {ambiguous, Several} -> ["Which one: ", names(Several), "?"]
             end;
         Err -> problem(Err)
+    end;
+act(keys) ->
+    case bravia:remote_keys() of
+        {ok, Ks} -> ["The TV's remote keys: ", lists:join(", ", [N || {N, _} <- Ks]),
+                     ".\nPress one with /tv key <name>."];
+        Err -> problem(Err)
+    end;
+act({key, Name, Times}) ->
+    case bravia:remote_keys() of
+        {ok, Ks} ->
+            case match_key(Name, Ks) of
+                {ok, N, Code} ->
+                    said(press(Code, Times),
+                         ["Pressed ", N, case Times of 1 -> ""; _ -> [" ", integer_to_list(Times), " times"] end, "."]);
+                not_found -> ["The TV has no \"", Name, "\" key. /tv keys lists them."]
+            end;
+        Err -> problem(Err)
+    end.
+
+%% Times presses, a moment apart so the TV sees each one; stops at the
+%% first that fails.
+press(Code, 1) ->
+    bravia:press(Code);
+press(Code, Times) ->
+    case bravia:press(Code) of
+        ok -> timer:sleep(?PRESS_GAP), press(Code, Times - 1);
+        Err -> Err
     end.
 
 said(ok, Text) -> Text;
@@ -178,21 +264,25 @@ said(Err, _Text) -> problem(Err).
 names(Xs) -> lists:join(", ", [T || #{title := T} <- Xs]).
 
 %% What went wrong, and what to do about it.
-problem({error, needs_key}) ->
+-spec problem(term()) -> binary().
+problem(Err) ->
+    unicode:characters_to_binary(explain(Err)).
+
+explain({error, needs_key}) ->
     case bravia:has_key() of
         true -> ["The TV refused the key. Check that bravia psk matches the Pre-Shared Key "
                  "set on the TV.\n\n", key_steps()];
         false -> ["That needs the TV's IP-control key.\n\n", key_steps()]
     end;
-problem({error, display_off}) ->
+explain({error, display_off}) ->
     "The TV is in standby; turn it on first with /tv on.";
-problem({error, not_configured}) ->
+explain({error, not_configured}) ->
     address_steps();
-problem({error, timeout}) ->
+explain({error, timeout}) ->
     "The TV didn't answer. Is it plugged in and on the network?";
-problem({error, {api, Code, Text}}) ->
+explain({error, {api, Code, Text}}) ->
     io_lib:format("The TV said no: ~ts (error ~p).", [Text, Code]);
-problem({error, Reason}) ->
+explain({error, Reason}) ->
     io_lib:format("Couldn't reach the TV: ~p", [Reason]).
 
 %%--------------------------------------------------------------------
@@ -258,4 +348,8 @@ commands() ->
     "/tv volume 20, /tv volume up, /tv volume down 10\n"
     "/tv mute, /tv unmute\n"
     "/tv inputs, /tv input hdmi 2\n"
-    "/tv apps, /tv app netflix".
+    "/tv apps, /tv app netflix\n"
+    "/tv play, pause, stop, back, home, ok\n"
+    "/tv up, down, left, right (or down 3), next, prev, forward, rewind\n"
+    "/tv channel up, /tv keys, /tv key <name>\n"
+    "/tv remote: all of it as buttons".

@@ -58,3 +58,10 @@ format_test_() ->
                      "(Set the TV's IP-control key, bravia psk, to see what's playing).">>,
                    F(#{power => active, volume => #{volume => 20, mute => false}, playing => needs_key})),
      ?_assertMatch(<<"The TV isn't set up", _/binary>>, bravia_sensor:format(#{configured => false}))].
+
+remote_keys_test() ->
+    R = j(<<"[{\"bundled\":true,\"type\":\"IR_REMOTE_BUNDLE_TYPE_RESERVED01\"},"
+            "[{\"name\":\"Num1\",\"value\":\"AAAAAQAAAAEAAAAAAw==\"},"
+            "{\"name\":\"Play\",\"value\":\"AAAAAgAAAJcAAAAaAw==\"}]]">>),
+    ?assertEqual({ok, [{<<"Num1">>, <<"AAAAAQAAAAEAAAAAAw==">>}, {<<"Play">>, <<"AAAAAgAAAJcAAAAaAw==">>}]},
+                 bravia:parse_remote_keys(R)).

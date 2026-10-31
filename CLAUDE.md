@@ -112,8 +112,8 @@ git commit, ", modified" if uncommitted), read once at start into a persistent_t
 `inky.erl` answers `/version` with it directly; `make version` asks the running node.
 
 **Message flow**: pe4kin delivers `{pe4kin_update, _, Update}` to `inky`.
-`inky:text_message/1` takes plain text messages and skips everything else (edits,
-photos, `my_chat_member`); a failure handling one is logged, never a crash, because
+`inky:text_message/1` takes plain text messages, `inky:callback_query/1` button presses
+(the TV remote), and everything else (edits, photos, `my_chat_member`) is skipped; a failure handling one is logged, never a crash, because
 the updates behind it are already in inky's mailbox. `validate:for/1` checks the
 username against the `allowed_users` setting. Then `inky:route/3` offers the message
 to an ordered list of handlers (`routes/0`: fixed commands, reminders, the device list,
@@ -205,7 +205,16 @@ inputs plus a note, keyed adds what's playing (an app in front comes back as err
 "connected inputs" (built in, always connected).
 
 `/tv` (`bravia_command`, in `inky:routes/0`) controls it: on/off, volume (absolute or
-"up"/"down", sent as a string, "+5" style), mute, inputs and input switching, apps.
+"up"/"down", sent as a string, "+5" style), mute, inputs and input switching, apps,
+and remote keys (`/tv play`, `pause`, `stop`, `back`, `ok`, `down 3`, `/tv key <name>`
+for any key in `/tv keys`). A key press is IRCC, not JSON-RPC: the codes come from
+`getRemoteControllerInfo` (no key needed) and each press is a SOAP POST to
+`/sony/IRCC` with the PSK; key names match exactly, never partially.
+`/tv remote` (`bravia_remote`) sends all of it as inline buttons under one message: a
+press is a `callback_query` update, which `inky` checks with `validate:for/1` and hands
+to `bravia_remote:callback/2`; the result shows as Telegram's brief notice (over 200
+characters goes to the chat), and the inputs/apps/more-keys pages swap the buttons on
+the same message. Buttons act through `bravia_command:run/1`, so wording matches `/tv`.
 Typed commands act at once, no confirmation. `/tv` alone shows the status, a setup
 checklist (address, key) with the steps for whatever is missing, and the commands.
 With no address set, `bravia:find/0` asks every device the tracker sees online

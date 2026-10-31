@@ -5,14 +5,21 @@
 %%   send(ChatId, Text)       a plain message
 %%   send_pre(ChatId, Text)   monospace (<pre>), split under Telegram's cap
 %%   owner()                  the chat that unprompted messages go to
+%%   send_keyboard(ChatId, Text, Rows)
+%%                            a message with inline buttons under it: Rows
+%%                            of {Label, CallbackData}
+%%   edit_keyboard(ChatId, MessageId, Rows)
+%%                            swap that message's buttons
+%%   answer_callback(Id, Text) the small notice a button press shows
 %%
 %% Sends never raise: a failure is logged and returned as {error, _}, so a
 %% flaky network can't crash whatever was replying. Unprompted messages go
 %% through message_user (send/1), which also sends them one at a time.
 
 -export([bot/0, owner/0, send/2, send_pre/2]).
+-export([send_keyboard/3, edit_keyboard/3, answer_callback/2]).
 -ifdef(TEST).
--export([pre_parts/1, html_escape/1]).
+-export([pre_parts/1, html_escape/1, markup/1]).
 -endif.
 
 %% Telegram's cap is 4096 characters a message; leave room for the tags.
@@ -42,9 +49,36 @@ send_pre(ChatId, Text) ->
                         case Acc of ok -> R; _ -> Acc end
                 end, ok, Parts).
 
+-type rows() :: [[{unicode:chardata(), binary()}]].
+
+-spec send_keyboard(integer(), unicode:chardata(), rows()) -> ok | {error, term()}.
+send_keyboard(ChatId, Text, Rows) ->
+    deliver(#{chat_id => ChatId, text => unicode:characters_to_binary(Text),
+              reply_markup => markup(Rows)}).
+
+-spec edit_keyboard(integer(), integer(), rows()) -> ok | {error, term()}.
+edit_keyboard(ChatId, MessageId, Rows) ->
+    api(<<"editMessageReplyMarkup">>,
+        #{chat_id => ChatId, message_id => MessageId, reply_markup => markup(Rows)}).
+
+%% Telegram shows Text briefly over the chat, and wants an answer to every
+%% press (the button spins until it gets one), so Text may be empty.
+-spec answer_callback(binary(), unicode:chardata()) -> ok | {error, term()}.
+answer_callback(Id, Text) ->
+    api(<<"answerCallbackQuery">>,
+        #{callback_query_id => Id, text => unicode:characters_to_binary(Text)}).
+
+markup(Rows) ->
+    #{inline_keyboard => [[#{text => unicode:characters_to_binary(Label), callback_data => Data}
+                           || {Label, Data} <- Row] || Row <- Rows]}.
+
 deliver(Msg) ->
-    try pe4kin:send_message(bot(), Msg) of
+    api(<<"sendMessage">>, Msg).
+
+api(Method, Payload) ->
+    try pe4kin:api_call(bot(), Method, {json, Payload}) of
         {ok, _} -> ok;
+        ok -> ok;
         Error -> failed(Error)
     catch
         Class:Reason -> failed({Class, Reason})

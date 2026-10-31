@@ -56,3 +56,12 @@ photo_without_text_is_ignored_test() ->
 edited_message_is_ignored_test() ->
     ?assertEqual(ignore, inky:text_message(#{<<"update_id">> => 1,
                                              <<"edited_message">> => #{}})).
+
+callback_query_test() ->
+    U = #{<<"update_id">> => 7,
+          <<"callback_query">> => #{<<"id">> => <<"99">>, <<"data">> => <<"tv:k:Play">>,
+                                    <<"from">> => #{<<"username">> => <<"wmealing">>},
+                                    <<"message">> => #{<<"message_id">> => 5,
+                                                       <<"chat">> => #{<<"id">> => 42}}}},
+    ?assertEqual({ok, <<"99">>, <<"tv:k:Play">>, <<"wmealing">>, {42, 5}}, inky:callback_query(U)),
+    ?assertEqual(ignore, inky:callback_query(#{<<"message">> => #{}})).
