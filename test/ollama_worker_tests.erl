@@ -54,6 +54,18 @@ answer_text_test() ->
     ?assertEqual(<<>>, ollama_worker:answer_text(<<"  ">>)),
     ?assertEqual(<<"The dryer is done.">>, ollama_worker:answer_text(<<"The dryer is done.\n">>)).
 
+%% A fresh conversation has nothing to clear or save, and clearing twice is fine.
+clear_test() ->
+    {ok, Pid} = ollama_worker:start_link(),
+    unlink(Pid),
+    try
+        ?assertEqual(none, ollama_worker:last_reply()),
+        ?assertEqual({ok, 0}, ollama_worker:clear()),
+        ?assertEqual({ok, 0}, ollama_worker:clear())
+    after
+        gen_server:stop(Pid)
+    end.
+
 %% The model's closing text is sent after several calls, or to relay a
 %% reading; never after one call whose exact result is already sent.
 adds_to_test() ->

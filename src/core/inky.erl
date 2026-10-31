@@ -8,7 +8,7 @@
 
 %% API
 -export([start_link/0]).
--export([poll_check/3, text_message/1, callback_query/1]).  % pure, for tests
+-export([poll_check/3, text_message/1, callback_query/1, is_clear_command/1]).  % pure, for tests
 
 %% gen_server callbacks
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2,
@@ -193,10 +193,12 @@ first_answer([Handler | Rest], Text, Ctx) ->
     end.
 
 command(Text, _Ctx) ->
-    case {is_help_command(Text), is_version_command(Text), is_reload_command(Text)} of
-        {true, _, _} -> {reply, help:text()};
-        {_, true, _} -> {reply, iolist_to_binary(["Version: ", inky_version:get()])};
-        {_, _, true} -> {reply, element(2, reload:run())};
+    case {is_help_command(Text), is_version_command(Text), is_reload_command(Text),
+          is_clear_command(Text)} of
+        {true, _, _, _} -> {reply, help:text()};
+        {_, true, _, _} -> {reply, iolist_to_binary(["Version: ", inky_version:get()])};
+        {_, _, true, _} -> {reply, element(2, reload:run())};
+        {_, _, _, true} -> {reply, clear_text(ollama_worker:clear())};
         _ -> pass
     end.
 
@@ -265,6 +267,25 @@ is_help_command(Text) ->
     re:run(string:trim(Text),
            "^(/?help|/start|/commands|what can (you|i) do)(@\\S+)?\\??$",
            [caseless, unicode]) =/= nomatch.
+
+%% /clear, /new, /reset, or asking in words: "clear the context", "new
+%% conversation", "start over".
+-spec is_clear_command(binary()) -> boolean().
+is_clear_command(Text) ->
+    re:run(string:trim(Text, both, " \t\n.!?"),
+           "^(?:/(?:clear|new|reset)(?:@\\S+)?"
+           "|(?:please )?(?:clear|reset|wipe)(?: the| your| our)? (?:context|conversation|chat history|history)"
+           "|(?:new|fresh) (?:conversation|chat|context)"
+           "|start (?:over|again|fresh|a new conversation))$",
+           [caseless, unicode]) =/= nomatch.
+
+clear_text({ok, 0}) ->
+    <<"Already starting fresh: there was nothing to forget.">>;
+clear_text({ok, N}) ->
+    iolist_to_binary(["Starting fresh: I've forgotten our last ", integer_to_list(N),
+                      " messages. Remembered facts, reminders and devices are kept."]);
+clear_text({error, busy}) ->
+    <<"I'm still answering something; send /clear again in a moment.">>.
 
 is_reload_command(Text) ->
     Trimmed = string:lowercase(string:trim(Text)),

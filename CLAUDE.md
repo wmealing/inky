@@ -127,7 +127,9 @@ wins, and `ollama_worker:ask/2` gets the rest. **Add a command by adding a handl
 `ollama_worker:ask/2` is a cast: the answer goes to Telegram from the worker, so inky
 never waits on the model and keeps watching its connection. One shared conversation,
 capped at the system prompt plus the newest 40 messages (past the context window
-Ollama drops the oldest, the system prompt first). Each tool call runs under
+Ollama drops the oldest, the system prompt first). `/clear` (`/new`, `/reset`, "start
+over", `inky:is_clear_command/1`) empties it back to the system prompt with
+`ollama_worker:clear/0`; facts, reminders and devices are separate stores and stay. Each tool call runs under
 `inky_task:run/2` (60s), so a crashing or hanging tool is a failed result, not a dead
 worker; anything else that fails while answering is apologised for and the history
 kept as it was.

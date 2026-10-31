@@ -21,7 +21,7 @@
 %%   - anything else that goes wrong answering one message is logged and
 %%     apologised for, and the history stays as it was before the message.
 
--export([start_link/0, ask/2, last_reply/0]).
+-export([start_link/0, ask/2, last_reply/0, clear/0]).
 -export([init/1, handle_call/3, handle_cast/2]).
 -ifdef(TEST).
 -export([trim/2, new_calls/2, call_summary/1, status_text/4, answer_text/1, adds_to/2]).
@@ -75,6 +75,15 @@ last_reply() ->
     catch exit:_ -> {error, busy}
     end.
 
+%% Forget the conversation (/clear, /new): back to the system prompt alone,
+%% and any action held for a yes dropped. {ok, MessagesDropped}. Waits
+%% behind a message being answered, up to 5s.
+-spec clear() -> {ok, non_neg_integer()} | {error, busy}.
+clear() ->
+    try gen_server:call(?MODULE, clear, 5000)
+    catch exit:_ -> {error, busy}
+    end.
+
 %% --- Callbacks ---
 init([]) ->
     %% The identity line is load-bearing: with nothing asserting who it is,
@@ -94,6 +103,9 @@ init([]) ->
                           "without calling any tool.">>),
     {ok, #state{history = [SystemMsg]}}.
 
+handle_call(clear, _From, #state{history = [System | Rest]} = State) ->
+    io:format("OLLAMA: conversation cleared (~p messages)~n", [length(Rest)]),
+    {reply, {ok, length(Rest)}, State#state{history = [System], pending = undefined}};
 handle_call(last_reply, _From, #state{history = History} = State) ->
     Said = [C || #{<<"role">> := <<"assistant">>, <<"content">> := C} <- History, C =/= <<>>],
     {reply, case Said of [] -> none; _ -> {ok, lists:last(Said)} end, State};

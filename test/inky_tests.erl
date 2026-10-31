@@ -65,3 +65,12 @@ callback_query_test() ->
                                                        <<"chat">> => #{<<"id">> => 42}}}},
     ?assertEqual({ok, <<"99">>, <<"tv:k:Play">>, <<"wmealing">>, {42, 5}}, inky:callback_query(U)),
     ?assertEqual(ignore, inky:callback_query(#{<<"message">> => #{}})).
+
+clear_command_test_() ->
+    Yes = [<<"/clear">>, <<"/new">>, <<"/reset">>, <<"/clear@inkybot">>, <<"/NEW">>,
+           <<"clear the context">>, <<"clear context">>, <<"reset our conversation">>,
+           <<"new conversation">>, <<"start over">>, <<"start fresh!">>],
+    No = [<<"/clearly">>, <<"clear the dryer">>, <<"start the dryer">>,
+          <<"what's new?">>, <<"/newsfeed">>, <<"clear">>],
+    [?_assert(inky:is_clear_command(T)) || T <- Yes] ++
+        [?_assertNot(inky:is_clear_command(T)) || T <- No].

@@ -34,6 +34,7 @@ controller_lines() ->
 command_lines() ->
     [<<"/version -- the build I'm running">>,
      <<"/reload -- re-read configuration">>,
+     <<"/clear (or /new) -- forget our conversation and start fresh">>,
      <<"\"remind me to X at 7pm\" (or in 20 minutes, tomorrow, on friday at 9am), "
        "\"reminders\", \"cancel reminder 3\" -- reminders">>,
      <<"\"list all devices\" (or /devices) -- everything on the network, online or not">>,
