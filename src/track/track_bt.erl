@@ -224,7 +224,8 @@ scan(ScanS, Cache) ->
                     #{}
             end,
     Rest = read_port(Port, Start + ScanS * 1000 + ?EXIT_GRACE_MS, []),
-    catch port_close(Port),
+    %% Already gone if bluetoothctl exited on its own.
+    try port_close(Port) catch error:badarg -> ok end,
     case parse_scan([Early, Rest]) of
         {ok, Heard} -> {ok, paired(maps:fold(fun merge_info/3, Heard, Asked))};
         {error, _} = E -> E

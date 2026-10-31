@@ -57,7 +57,7 @@ server_test_() ->
          Pid
      end,
      fun(_) ->
-         catch gen_server:stop(reminder_server),
+         try gen_server:stop(reminder_server) catch exit:_ -> ok end,
          application:unset_env(inky, reminders),
          file:delete(File)
      end,

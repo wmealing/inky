@@ -471,6 +471,15 @@ see *Supervision tree*.) Why: in Oct 2026 the connection died silently (gun neve
 and pe4kin hardcodes its `gun:open` options) and the bot was deaf for four days while
 the old check logged "restarting" every minute and achieved nothing.
 
+## Erlang style
+
+- **Never use the `catch Expr` expression.** It is deprecated (a warning on newer OTP,
+  turned on here by `warn_deprecated_catch` in `rebar.config`) and swallows every class
+  of error alike. Use `try ... catch ... end`, catching only what is expected:
+  `try port_close(Port) catch error:badarg -> ok end`,
+  `try gen_server:stop(Name) catch exit:_ -> ok end`. A bare `catch` keyword inside
+  `try` is fine; the standalone expression is not.
+
 ## Known rough edges worth flagging if touched
 
 - Logging is `io:format` throughout (journald captures stdout). Moving to `logger`
