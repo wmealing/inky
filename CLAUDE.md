@@ -411,7 +411,11 @@ scope `track`, then `track_store`, then `track_engine`, then `track_source_sup`.
   and anything asking about Bluetooth devices) shows the raw last scan
   (`track_bt:last_scan/0`), rotating addresses included: name or MAC, maker (SIG company
   id from manufacturer data, else a company service UUID's name), dBm, and
-  paired/fixed/rotating. Not the inventory; nothing in it is stored.
+  paired/fixed/rotating. Not the inventory; nothing in it is stored. A device the tracker
+  knows is listed by its tracker name. `track_chat` looks a MAC up as `{mac, _}` then
+  `{bt, _}`, and takes on an unknown one as `{bt, _}` if the last scan heard it, so
+  "call c7:1e:... Blood pressure monitor" names anything `/bluetooth` lists (and, being
+  an identifier now, it is reported whatever its RSSI).
 - **Auto-discovery**: an unknown identifier from a source in `track:discovery()`
   (default `[lan, erl, bt]`) gets a device with `origin = discovered`, no owner, and the
   identifier itself as its id. Never an atom, since it comes from the network. Config

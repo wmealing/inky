@@ -406,14 +406,18 @@ exact_device(Name) ->
             Other
     end.
 
+%% A MAC is looked up as a Wi-Fi then a Bluetooth address. One nobody knows
+%% yet is taken on as a device: a Bluetooth one if the last Bluetooth scan
+%% heard it (anything /bluetooth lists can be named), else a Wi-Fi one.
 find_device(Name) ->
     case mac(Name) of
         {ok, Mac} ->
-            case track_store:device_for({mac, Mac}) of
-                {ok, Id} -> {ok, track_store:device(Id)};
-                error ->
+            case {track_store:device_for({mac, Mac}), track_store:device_for({bt, Mac})} of
+                {{ok, Id}, _} -> {ok, track_store:device(Id)};
+                {error, {ok, Id}} -> {ok, track_store:device(Id)};
+                {error, error} ->
                     Max = maps:get(max_devices, track:discovery()),
-                    case track_store:discover({mac, Mac}, #{}, Max) of
+                    case track_store:discover(mac_ident(Mac), #{}, Max) of
                         {ok, Id} -> {ok, track_store:device(Id)};
                         {error, _} -> not_found
                     end
@@ -423,6 +427,17 @@ find_device(Name) ->
                 {ok, _} -> by_ip(Name);
                 {error, _} -> by_name(string:lowercase(Name))
             end
+    end.
+
+mac_ident(Mac) ->
+    case track_bt:last_scan() of
+        {ok, _At, Rows} ->
+            case lists:any(fun(#{mac := M}) -> M =:= Mac end, Rows) of
+                true -> {bt, Mac};
+                false -> {mac, Mac}
+            end;
+        {error, _} ->
+            {mac, Mac}
     end.
 
 mac(Name) ->

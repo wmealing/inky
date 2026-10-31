@@ -38,3 +38,12 @@ table_test() ->
 
 empty_test() ->
     ?assertEqual(<<"The last Bluetooth scan (5s ago) heard nothing.">>, bt_tool:table([], 5)).
+
+%% A name given in chat beats what the device calls itself.
+tracked_name_test() ->
+    Row = #{mac => <<"c7:1e:5a:36:57:a4">>, name => <<"BLESmart_00000480C71E5A3657A4">>,
+            tracked_name => <<"Blood pressure monitor">>, rssi => -82, type => random,
+            maker => 16#020e, paired => false},
+    T = bt_tool:table([Row], 5),
+    ?assertMatch({match, _}, re:run(T, "\nBlood pressure monitor +Omron +-82 +fixed$")),
+    ?assertEqual(nomatch, re:run(T, "BLESmart")).

@@ -16,6 +16,8 @@
 
 -behaviour(inky_tool).
 
+-include("track.hrl").
+
 -export([name/0, schema/0, matches/1, interpret/0, dispatch/1]).
 -export([handle/2, is_request/1]).
 %% Pure, for tests.
@@ -41,7 +43,7 @@ schema() ->
 dispatch(_Args) ->
     case track_bt:last_scan() of
         {ok, At, Rows} ->
-            {preformatted, table(Rows, erlang:system_time(second) - At)};
+            {preformatted, table([tracked_name(R) || R <- Rows], erlang:system_time(second) - At)};
         {error, no_scan_yet} ->
             <<"No Bluetooth scan has finished yet; ask again in a minute.">>;
         {error, not_running} ->
@@ -72,11 +74,26 @@ is_request(Text) ->
               "\\b(?:list|show|see|hear|scan|what|which|any)\\b.*\\b(?:bluetooth|ble)\\b",
            [unicode]) =/= nomatch.
 
+%% The tracker's name for it, if it is a device there ("call X Blood
+%% pressure monitor"): that beats what the device calls itself.
+tracked_name(#{mac := Mac} = R) ->
+    try track_store:device_for({bt, Mac}) of
+        {ok, Id} ->
+            case track_store:device(Id) of
+                #track_device{name = Name} when is_binary(Name) ->
+                    R#{tracked_name => Name};
+                _ -> R
+            end;
+        error -> R
+    catch _:_ -> R
+    end.
+
 %%--------------------------------------------------------------------
 %% The table (pure)
 %%--------------------------------------------------------------------
 
-%% Rows: [#{mac, name, rssi, type, maker, paired}]; Age: seconds since the scan.
+%% Rows: [#{mac, name, rssi, type, maker, paired}], plus tracked_name for
+%% devices the tracker knows; Age: seconds since the scan.
 -spec table([map()], integer()) -> binary().
 table([], Age) ->
     iolist_to_binary(["The last Bluetooth scan (", ago(Age), ") heard nothing."]);
@@ -104,6 +121,7 @@ table(Rows, Age) ->
 key(#{rssi := R} = Row) when is_integer(R) -> {0, -R, label(Row)};
 key(Row) -> {1, 0, label(Row)}.
 
+label(#{tracked_name := N}) -> N;
 label(#{name := N}) when is_binary(N), N =/= <<>> -> N;
 label(#{mac := M}) -> M.
 
