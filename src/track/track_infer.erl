@@ -10,7 +10,7 @@
 %% phone is home" never becomes "Wade is home". That is a later layer.
 %%
 %% Evidence is a list of {Key, ObservedAt, Observation}, holding the newest
-%% observation per key -- one per room for BLE, one each for lan/gps/zone/ha,
+%% observation per key -- one per room for BLE, one each for lan/bt/gps/zone/ha,
 %% plus `prior', a placeholder seeded from the persisted presence at boot so a
 %% restart doesn't instantly forget everything (see track_engine:init/1).
 
@@ -36,6 +36,7 @@ defaults() ->
 evidence_key({room, Room, _Dist}) -> {room, Room};
 evidence_key({gps, _, _, _})     -> gps;
 evidence_key({lan, _})           -> lan;
+evidence_key({bt, _})            -> bt;
 evidence_key({zone, _, _})       -> zone;
 evidence_key({ha_state, _})      -> ha;
 evidence_key({prior, _})         -> prior.
@@ -202,6 +203,8 @@ confirm_count(_, _Best, _Other)                     -> 0.
 classify({room, _, _}, _Cfg) -> {home, ble};
 classify({lan, up}, _Cfg) -> {home, lan};
 classify({lan, down}, _Cfg) -> none;
+classify({bt, up}, _Cfg) -> {home, bt};
+classify({bt, down}, _Cfg) -> none;
 classify({zone, Name, enter}, Cfg) ->
     case is_home(Name, Cfg) of
         true -> {home, zone};

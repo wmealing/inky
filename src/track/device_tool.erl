@@ -94,7 +94,7 @@ row(#track_device{id = Id, name = Name, subject = Sub, meta = Meta}, P, Owners) 
            end,
     #{name => Name,
       owner => case Sub of undefined -> <<"-">>; _ -> maps:get(Sub, Owners, track:label(Sub)) end,
-      ip => maps:get(ip, Meta, <<"-">>),
+      ip => case Id of {bt, _} -> <<"bluetooth">>; _ -> maps:get(ip, Meta, <<"-">>) end,
       mac => case Id of {mac, M} -> M; _ -> track:label(Id) end,
       online => case P of #track_presence{macro = home, confidence = high} -> true; _ -> false end,
       seen => Seen}.

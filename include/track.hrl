@@ -54,13 +54,13 @@
     %% Fields below were added after T1; track_store migrates older tables by
     %% appending these defaults. Only ever append.
     origin = config,    %% config | discovered
-    meta = #{}          %% discovered only: ip, hostname, first_seen
+    meta = #{}          %% discovered only: ip, hostname, bt_name, first_seen
 }).
 
 %% Identifier -> device. One row per identifier, so a raw observation is
 %% resolved with a single key lookup.
 -record(track_ident, {
-    key,                %% {mac, B} | {ip, B} | {ble, B} | {owntracks, U, D} | {ha, B}
+    key,                %% {mac, B} | {ip, B} | {ble, B} | {bt, B} | {owntracks, U, D} | {ha, B}
     device
 }).
 

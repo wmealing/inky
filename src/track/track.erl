@@ -71,6 +71,7 @@ label(A) when is_atom(A) -> atom_to_binary(A);
 label({mac, M}) -> M;
 label({ip, I}) -> I;
 label({ble, B}) -> <<"ble:", B/binary>>;
+label({bt, M}) -> <<"bt:", M/binary>>;
 label({ha, E}) -> E;
 label({owntracks, U, D}) -> <<"owntracks:", U/binary, "/", D/binary>>;
 label(Other) -> iolist_to_binary(io_lib:format("~p", [Other])).
@@ -118,15 +119,16 @@ timing() ->
 
 %% Auto-discovery: which sources may create devices for identifiers nobody
 %% configured, and how many at most. On by default for the LAN (ARP gives
-%% stable MACs) and Erlang messages (a sender clearly meant it); off for BLE,
-%% where phones rotate their addresses every few minutes and every rotation
-%% would become a new "device". {discover, false} turns it off entirely.
+%% stable MACs), Erlang messages (a sender clearly meant it) and local
+%% Bluetooth scans (track_bt only discovers stable addresses); off for BLE
+%% (ESPresense), where phones rotate their addresses every few minutes and
+%% every rotation would become a new "device". {discover, false} turns it off entirely.
 -spec discovery() -> #{sources := [atom()], max_devices := pos_integer()}.
 discovery() ->
     case cfg(discover, []) of
         false -> #{sources => [], max_devices => 0};
         Props when is_list(Props) ->
-            #{sources => proplists:get_value(sources, Props, [lan, erl]),
+            #{sources => proplists:get_value(sources, Props, [lan, erl, bt]),
               max_devices => proplists:get_value(max_devices, Props, 500)}
     end.
 
@@ -143,6 +145,7 @@ data_dir() ->
 norm_ident({mac, M}) -> {mac, string:lowercase(binary:replace(to_bin(M), <<"-">>, <<":">>, [global]))};
 norm_ident({ip, I}) -> {ip, to_bin(I)};
 norm_ident({ble, B}) -> {ble, to_bin(B)};
+norm_ident({bt, M}) -> {bt, string:lowercase(binary:replace(to_bin(M), <<"-">>, <<":">>, [global]))};
 norm_ident({owntracks, U, D}) -> {owntracks, to_bin(U), to_bin(D)};
 norm_ident({ha, E}) -> {ha, to_bin(E)};
 norm_ident(Other) -> Other.
@@ -156,6 +159,8 @@ validate_ident(Ident) ->
         {ip, Ip} = I ->
             check(element(1, inet:parse_address(binary_to_list(Ip))) =:= ok, I, bad_ip);
         {ble, B} = I -> check(short_bin(B), I, bad_ble);
+        {bt, M} = I ->
+            check(re:run(M, "^([0-9a-f]{2}:){5}[0-9a-f]{2}$") =/= nomatch, I, bad_bt);
         {owntracks, U, D} = I -> check(short_bin(U) andalso short_bin(D), I, bad_owntracks);
         {ha, E} = I -> check(short_bin(E), I, bad_ha);
         _ -> {error, unknown_ident_type}
@@ -173,6 +178,8 @@ validate_obs({gps, Lat, Lon, Acc} = O)
        Lat >= -90, Lat =< 90, Lon >= -180, Lon =< 180, Acc >= 0 ->
     {ok, O};
 validate_obs({lan, S} = O) when S =:= up; S =:= down ->
+    {ok, O};
+validate_obs({bt, S} = O) when S =:= up; S =:= down ->
     {ok, O};
 validate_obs({zone, Name, Dir}) when Dir =:= enter; Dir =:= exit ->
     try to_bin(Name) of

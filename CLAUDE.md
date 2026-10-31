@@ -395,8 +395,15 @@ scope `track`, then `track_store`, then `track_engine`, then `track_source_sup`.
   per address (forcing ARP resolution), then pings what ARP knows. Names come from
   `track_mdns` (plain-Erlang reverse mDNS over multicast, legacy-unicast mode, so no
   port 5353 bind), falling back to reverse DNS.
+  `track_bt` is its Bluetooth counterpart (on wherever `bluetoothctl` exists; `{bt, false}`
+  disables): a `bluetoothctl --timeout 10 scan on` per minute, run as a port, with
+  `bluetoothctl info` asked mid-scan for RSSI/type/name (a `[NEW]` line has no RSSI, and
+  BlueZ clears RSSI when the scan stops). It sends `{bt, up}` for `{bt, Mac}` identifiers,
+  home evidence like `{lan, up}`. It only discovers *stable* addresses (public, or static
+  random: top bits 11) heard at `discover_rssi` (-80) or louder; phones' rotating
+  addresses are skipped.
 - **Auto-discovery**: an unknown identifier from a source in `track:discovery()`
-  (default `[lan, erl]`) gets a device with `origin = discovered`, no owner, and the
+  (default `[lan, erl, bt]`) gets a device with `origin = discovered`, no owner, and the
   identifier itself as its id. Never an atom, since it comes from the network. Config
   claims a discovered identifier by listing it; `track:forget/1` removes one. Code that
   prints a device id must use `track:label/1`, not `atom_to_list/1`.

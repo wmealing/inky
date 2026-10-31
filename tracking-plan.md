@@ -50,6 +50,7 @@ Everything runs in Erlang inside inky. External programs only produce raw signal
 | Source | Module | Transport | Gives | Covers |
 |---|---|---|---|---|
 | LAN scan | `track_lan` | `ping` + ARP table (`arp -an` on macOS, `ip neigh` on Linux) via `os:cmd`, timeout-bounded | `{lan, up\|down}` per MAC/IP | phones on Wi-Fi, NUC, laptop, car (if it joins Wi-Fi) |
+| Bluetooth scan | `track_bt` | `bluetoothctl` scan (BlueZ, Linux) as a port, `info` mid-scan for RSSI and address type | `{bt, up\|down}` per `{bt, Mac}` | TVs, speakers, cars, anything with a public or static BLE/classic address; not phones (rotating addresses) |
 | ESPresense | `track_espresense` | MQTT `espresense/devices/<id>/<room>` | `{room, Room, Distance}` | phones (BLE), collar tag, Tiles (fixed ID but intermittent, see *Sighting devices* below), car BLE |
 | OwnTracks | `track_owntracks` | MQTT `owntracks/<user>/<device>` (free software Android app) | `{gps, ...}`, `{zone, ..., enter\|exit}` from `transition` messages | phones away from home |
 | Home Assistant (optional) | `track_ha` | HA WebSocket API over `gun` (already a dependency), `subscribe_events` `state_changed` filtered to configured entities | `{ha_state, ...}` | anything only HA reaches: companion app sensors, Nest, car Bluetooth connection |
@@ -403,7 +404,8 @@ only gives a device an owner and a name.
   (default 500); hitting the cap alerts through `track_sensor`.
 - **BLE is not in the default sources.** Phones rotate their BLE addresses every few
   minutes, so each rotation would be a "new device". T2 should discover only from
-  ESPresense's stable ids, or with an allowlist.
+  ESPresense's stable ids, or with an allowlist. `bt` (the NUC's own scan) is, because
+  `track_bt` only discovers public and static addresses, above an RSSI floor.
 - **Claiming.** Listing a discovered identifier under a configured device moves it to
   that device on the next boot or `track_store:reseed()`, carrying the live evidence
   across so there is no "unknown" gap. The discovered device's old history stays under

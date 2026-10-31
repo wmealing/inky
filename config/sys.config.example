@@ -150,7 +150,7 @@
 		       #{id => dog, kind => pet, name => <<"the dog">>}]},
 
 	   %% Optional. Each identifier may belong to one device only. Types:
-	   %% {mac, _} {ip, _} {ble, _} {owntracks, User, Dev} {ha, EntityId}.
+	   %% {mac, _} {ip, _} {ble, _} {bt, _} {owntracks, User, Dev} {ha, EntityId}.
 	   %% presence => sighting for intermittent tags (Tiles): seeing one
 	   %% means home, not seeing it means nothing.
 	   %%
@@ -174,12 +174,20 @@
 	   %% (only ping configured IPs), or ["192.168.1.0/24", ...].
 	   {lan, [{interval, 60000}, {subnets, auto}]},
 
+	   %% Bluetooth scan with BlueZ's bluetoothctl: on wherever it is
+	   %% installed; {bt, false} disables. Each poll scans for scan_s.
+	   %% Only stable addresses (public or static random) heard at
+	   %% discover_rssi dBm or louder are discovered; phones rotate theirs.
+	   %% Configure a device with {bt, <<"aa:bb:..">>} in its ids.
+	   {bt, [{interval, 60000}, {scan_s, 10}, {discover_rssi, -80}]},
+
 	   %% Which sources may create devices for identifiers nobody
 	   %% configured. Off for BLE (T2) by default: phones rotate BLE
-	   %% addresses, and each rotation would become a new device.
+	   %% addresses, and each rotation would become a new device. (bt
+	   %% only ever discovers stable addresses, so it is on.)
 	   %% {discover, false} turns discovery off. Forget a discovered device
 	   %% with track:forget(Id).
-	   {discover, [{sources, [lan, erl]}, {max_devices, 500}]},
+	   {discover, [{sources, [lan, erl, bt]}, {max_devices, 500}]},
 	   %% Erlang-message input (track_inbox); always on.
 	   {erl, [{pg_group, track_inputs}]},
 

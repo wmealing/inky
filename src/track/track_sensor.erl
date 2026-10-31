@@ -110,6 +110,10 @@ source_detail(<<"lan">>, #{polls := P, failures := F, up := Up, last_poll := Las
     io_lib:format("~p polls, swept ~p addresses, ~p hosts live, ~p identifiers reported up, "
                   "last good poll ~s, ~p consecutive failures",
                   [P, maps:get(swept, St, 0), maps:get(live, St, 0), Up, ago(Last), F]);
+source_detail(<<"bt">>, #{polls := P, failures := F, up := Up, last_poll := Last} = St) ->
+    io_lib:format("~p polls, ~p devices heard, ~p identifiers reported up, "
+                  "last good poll ~s, ~p consecutive failures",
+                  [P, maps:get(heard, St, 0), Up, ago(Last), F]);
 source_detail(<<"erl">>, #{accepted := A, rejected := Rej, by_node := Nodes}) ->
     io_lib:format("~p accepted, ~p rejected, from ~p",
                   [A, lists:sum(maps:values(Rej)), maps:keys(Nodes)]);
@@ -155,7 +159,11 @@ discovery_alerts(_) ->
 
 lan_alerts(R) ->
     [{lan_failing, iolist_to_binary(io_lib:format("LAN scan has failed ~p times in a row", [F]))}
-     || {_, <<"lan">>, #{failures := F}} <- maps:get(sources, R, []), F >= ?LAN_FAIL_ALERT].
+     || {_, <<"lan">>, #{failures := F}} <- maps:get(sources, R, []), F >= ?LAN_FAIL_ALERT]
+    ++ [{bt_failing, iolist_to_binary(io_lib:format("Bluetooth scan has failed ~p times in a row: ~p",
+                                                   [F, E]))}
+        || {_, <<"bt">>, #{failures := F, last_error := E}} <- maps:get(sources, R, []),
+           F >= ?LAN_FAIL_ALERT].
 
 size_alerts(#{store := #{stay_file_bytes := Bytes}}) when is_integer(Bytes) ->
     Mb = proplists:get_value(stay_size_alert_mb, track:cfg(retention, []), ?DEFAULT_STAY_ALERT_MB),

@@ -487,8 +487,9 @@ count_discovered() ->
 %% Hostname's first label ("pixel-7" from "pixel-7.lan") if known, else the
 %% identifier itself.
 auto_name(Ident, Meta) ->
-    case maps:get(hostname, Meta, undefined) of
-        H when is_binary(H), H =/= <<>> -> hd(binary:split(H, <<".">>));
+    case {maps:get(hostname, Meta, undefined), maps:get(bt_name, Meta, undefined)} of
+        {H, _} when is_binary(H), H =/= <<>> -> hd(binary:split(H, <<".">>));
+        {_, B} when is_binary(B), B =/= <<>> -> B;
         _ -> track:label(Ident)
     end.
 
