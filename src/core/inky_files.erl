@@ -6,13 +6,16 @@
 %% app env `files' ("~" is the bot user's home):
 %%
 %%   {files, [{read,    ["~/inky", "~/inky-work"]},
-%%            {write,   ["~/inky", "~/inky-work"]},
+%%            {write,   ["~/inky-work", "~/inky"]},
 %%            {execute, ["~/inky-work"]}]}
 %%
 %% Those are also the defaults. A path is allowed only if, after resolving
 %% "..", "." and symlinks, it lies under one of the roots for that kind --
 %% so neither "../../etc/passwd" nor a symlink pointing out of a root gets
-%% through. Relative paths are taken from the first root.
+%% through. A relative path is taken from the first root that has it, else
+%% the first root. Writes go to ~/inky-work first: on the NUC, ~/inky is
+%% the copy `make deploy' rsyncs with --delete, so a new file saved there
+%% ("save this to learning.md") would be gone after the next deploy.
 %%
 %% Secrets are refused for every kind, whatever the roots say: the bot
 %% token and API keys (sys.config, bot.config), the Erlang cookie (vm.args,
@@ -23,7 +26,7 @@
 -export([normalize/1, secret/1]).          %% for tests
 
 -define(DEFAULTS, [{read, ["~/inky", "~/inky-work"]},
-                   {write, ["~/inky", "~/inky-work"]},
+                   {write, ["~/inky-work", "~/inky"]},
                    {execute, ["~/inky-work"]}]).
 -define(MAX_LINKS, 32).
 
@@ -36,7 +39,11 @@ resolve(Path0, Kind) ->
     Path = expand(unicode:characters_to_list(Path0)),
     Joined = case {filename:pathtype(Path), Roots} of
                  {absolute, _} -> Path;
-                 {_, [First | _]} -> filename:join(First, Path);
+                 {_, [First | _]} ->
+                     case [J || R <- Roots, J <- [filename:join(R, Path)], filelib:is_file(J)] of
+                         [Existing | _] -> Existing;
+                         [] -> filename:join(First, Path)
+                     end;
                  {_, []} -> Path
              end,
     Full = real(normalize(Joined)),

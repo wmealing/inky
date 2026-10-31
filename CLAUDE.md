@@ -312,6 +312,14 @@ sensor and driven as a controller, all through the SmartThings cloud REST API.
   for diagnosis (`samsung_coap:diagnose/1`) and as the basis for a future local path
   if the certificate problem is ever solved; the cloud is the working route today.
 
+**Saving a reply** (`save_reply`, in `inky:routes/0`): "save this (plan) to
+learning.md", "write your last answer to plan.txt", "overwrite X with that" write
+`ollama_worker:last_reply/0` exactly, through the `write_file` controller (roots,
+secrets, log). An existing file is replaced only with "overwrite"/"replace". Why: a 7B
+model copying a long reply into a tool argument truncates it, and on 1 Nov 2026 it wasn't
+offered `write_file` at all (its `matches/1` needed the word "file"; a filename now
+counts), read the file instead, and claimed to have saved it.
+
 **Tool results**: a plain binary from `dispatch/1` is re-worded by the model if the
 tool's `interpret/0` is true, else sent as-is. A tool can override that per result:
 `{formatted, Text}` is sent exactly as written, `{preformatted, Text}` in a monospace
@@ -320,7 +328,9 @@ line up. `where_is` returns `{formatted, _}`, `execute_file` `{preformatted, _}`
 
 **File tools** (`read_file`, `write_file`, `execute_file`): every path goes through
 `inky_files:resolve/2`. It checks against per-kind roots from the `files` app env
-(defaults: read/write `~/inky` and `~/inky-work`, execute `~/inky-work`), resolves
+(defaults: read `~/inky` then `~/inky-work`, write `~/inky-work` then `~/inky`, so a
+new file survives deploys; execute `~/inky-work`; a relative path is taken from the first
+root that has it, else the first), resolves
 `..` and symlinks, and always refuses secrets (`sys.config`, `bot.config*`,
 `vm.args`, `.erlang.cookie`, `.ssh`). `read_file` also lists directories and expands
 globs (12 KB of content per call, saying what it left out). With `show: true` it

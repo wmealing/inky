@@ -169,6 +169,7 @@ routes() ->
     [fun bravia_remote:reply/2,                                %% text for the TV
      fun command/2,
      fun reminder:handle/2,                                    %% "remind me to ..."
+     fun save_reply:handle/2,                                  %% "save this to learning.md"
      fun device_tool:handle/2,                                 %% "list all devices"
      fun bt_tool:handle/2,                                     %% "what bluetooth devices..."
      fun bravia_command:handle/2,                              %% /tv

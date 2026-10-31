@@ -11,6 +11,7 @@ setup() ->
     ok = filelib:ensure_dir(filename:join(Work, "x")),
     ok = filelib:ensure_dir(filename:join(Src, "config/x")),
     ok = file:write_file(filename:join(Src, "a.erl"), <<"-module(a).">>),
+    ok = file:write_file(filename:join(Work, "notes.md"), <<"saved">>),
     ok = file:write_file(filename:join(Src, "config/sys.config"), <<"secret">>),
     ok = file:make_symlink("/etc", filename:join(Work, "escape")),
     application:set_env(inky, files, [{read, [Src, Work]}, {write, [Work]}, {execute, [Work]}]),
@@ -28,6 +29,10 @@ files_test_() ->
              {ok, RSrc} = inky_files:resolve(Src, read),
              [?_assertEqual({ok, filename:join(RSrc, "a.erl")}, inky_files:resolve("a.erl", read)),
               ?_assertMatch({ok, _}, inky_files:resolve(filename:join(Work, "new/file.txt"), write)),
+              %% Relative: the root that has it, else the first root.
+              ?_assertEqual({ok, filename:join(element(2, inky_files:resolve(Work, read)), "notes.md")},
+                            inky_files:resolve("notes.md", read)),
+              ?_assertEqual({ok, filename:join(RSrc, "new.md")}, inky_files:resolve("new.md", read)),
               ?_assertMatch({error, _}, inky_files:resolve("../../../../etc/passwd", read)),
               ?_assertMatch({error, _}, inky_files:resolve("/etc/passwd", read)),
               %% A symlink inside a root that points outside it.

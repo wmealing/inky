@@ -10,13 +10,16 @@
 
 name() -> <<"write_file">>.
 
-%% Match on intent (a write-ish verb plus "file") rather than fixed
-%% phrases -- real messages don't stick to one word order, e.g. "can you
-%% make file X with content Y" vs "save this text to a file".
+%% Match on intent (a write-ish verb plus "file", a filename or a path)
+%% rather than fixed phrases -- real messages don't stick to one word
+%% order, e.g. "can you make file X with content Y", "save this text to a
+%% file", "save this plan to learning.md".
 matches(Content) ->
     Verbs = [<<"write">>, <<"save">>, <<"create">>, <<"make">>, <<"store">>,
              <<"put">>, <<"new file">>],
-    inky_tool:mentions(Content, Verbs) andalso inky_tool:mentions(Content, [<<"file">>]).
+    inky_tool:mentions(Content, Verbs) andalso
+        (inky_tool:mentions(Content, [<<"file">>, <<"~/">>])
+         orelse re:run(Content, "\\b[\\w-]+\\.[a-z0-9]{1,5}\\b", [unicode]) =/= nomatch).
 
 
 description() -> <<"Writes files on this machine.">>.

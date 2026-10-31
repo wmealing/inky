@@ -21,7 +21,7 @@
 %%   - anything else that goes wrong answering one message is logged and
 %%     apologised for, and the history stays as it was before the message.
 
--export([start_link/0, ask/2]).
+-export([start_link/0, ask/2, last_reply/0]).
 -export([init/1, handle_call/3, handle_cast/2]).
 -ifdef(TEST).
 -export([trim/2, new_calls/2, call_summary/1, status_text/4, answer_text/1, adds_to/2]).
@@ -65,6 +65,16 @@ start_link() ->
 ask(ChatId, Question) ->
     gen_server:cast(?MODULE, {ask, ChatId, Question}).
 
+%% The newest thing the bot said in the conversation, for "save this to
+%% learning.md" (save_reply), which must write exactly that, not the
+%% model's copy of it. The conversation is shared, so it's the last reply
+%% to anyone. Waits behind a message being answered, up to 5s.
+-spec last_reply() -> {ok, binary()} | none | {error, busy}.
+last_reply() ->
+    try gen_server:call(?MODULE, last_reply, 5000)
+    catch exit:_ -> {error, busy}
+    end.
+
 %% --- Callbacks ---
 init([]) ->
     %% The identity line is load-bearing: with nothing asserting who it is,
@@ -84,6 +94,9 @@ init([]) ->
                           "without calling any tool.">>),
     {ok, #state{history = [SystemMsg]}}.
 
+handle_call(last_reply, _From, #state{history = History} = State) ->
+    Said = [C || #{<<"role">> := <<"assistant">>, <<"content">> := C} <- History, C =/= <<>>],
+    {reply, case Said of [] -> none; _ -> {ok, lists:last(Said)} end, State};
 handle_call(_Request, _From, State) ->
     {reply, {error, unknown_call}, State}.
 
@@ -278,10 +291,13 @@ wrap_up(ChatId, #loop{unrelayed = Unrelayed} = L, Said, End) ->
 continue_instruction(#loop{unrelayed = Unrelayed}, Mode) ->
     Next = case Mode of
                offer_tools ->
-                   <<"The results of the tools you called are above. If answering the "
-                     "user's latest message still needs information another tool can "
-                     "give, call that tool now; never repeat a call you have already "
-                     "made. Otherwise answer the user now, using these results.">>;
+                   <<"The results of the tools you called are above. If the user's "
+                     "latest message still needs another tool -- to find something out, "
+                     "or to do what they asked, such as writing a file or running a "
+                     "command -- call that tool now; never repeat a call you have "
+                     "already made. Never say you have done something unless a tool "
+                     "result above shows it was done. Otherwise answer the user now, "
+                     "using these results.">>;
                no_tools ->
                    <<"The results of the tools you called are above. Answer the user "
                      "now, using these results.">>
