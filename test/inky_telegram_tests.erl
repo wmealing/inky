@@ -24,3 +24,12 @@ markup_test() ->
     ?assertEqual(#{inline_keyboard => [[#{text => <<"▶️"/utf8>>, callback_data => <<"tv:k:Play">>},
                                         #{text => <<"OK">>, callback_data => <<"tv:k:Confirm">>}]]},
                  inky_telegram:markup([[{"▶️", <<"tv:k:Play">>}, {"OK", <<"tv:k:Confirm">>}]])).
+
+%% Only transport failures rebuild the pool and retry; Telegram's own
+%% refusals would just fail again.
+connection_lost_test() ->
+    ?assert(inky_telegram:connection_lost({error, http, {stream_error, closed}})),
+    ?assert(inky_telegram:connection_lost({error, crashed, {error, {badmatch, x}}})),
+    ?assertNot(inky_telegram:connection_lost({error, telegram, {400, 400, <<"Bad Request">>}})),
+    ?assertNot(inky_telegram:connection_lost({ok, #{}})),
+    ?assertNot(inky_telegram:connection_lost(ok)).

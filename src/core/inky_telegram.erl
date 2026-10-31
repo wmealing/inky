@@ -17,11 +17,18 @@
 %% Sends never raise: a failure is logged and returned as {error, _}, so a
 %% flaky network can't crash whatever was replying. Unprompted messages go
 %% through message_user (send/1), which also sends them one at a time.
+%%
+%% A send that fails on the connection, not with an answer from Telegram,
+%% rebuilds pe4kin's send pool and is tried once more (request/2). pe4kin
+%% sends over one pooled HTTP/2 connection with no keepalive pings, and
+%% after 20 minutes or so idle it is dead: every send then failed with
+%% {stream_error, closed} until a restart (Oct 22 to Nov 1 2026). Polling
+%% has its own connection, so messages kept arriving and went unanswered.
 
 -export([bot/0, owner/0, send/2, send_pre/2]).
 -export([send_keyboard/3, edit_keyboard/3, answer_callback/2, send_force_reply/2]).
 -ifdef(TEST).
--export([pre_parts/1, html_escape/1, markup/1]).
+-export([pre_parts/1, html_escape/1, markup/1, connection_lost/1]).
 -endif.
 
 %% Telegram's cap is 4096 characters a message; leave room for the tags.
@@ -85,13 +92,48 @@ deliver(Msg) ->
     api(<<"sendMessage">>, Msg).
 
 api(Method, Payload) ->
-    try pe4kin:api_call(bot(), Method, {json, Payload}) of
+    case request(Method, Payload) of
         {ok, _} -> ok;
         ok -> ok;
         Error -> failed(Error)
-    catch
-        Class:Reason -> failed({Class, Reason})
     end.
+
+%% pe4kin's answer, with one retry on a fresh pool if the connection failed.
+request(Method, Payload) ->
+    Result = call(Method, Payload),
+    case connection_lost(Result) of
+        true ->
+            io:format("TELEGRAM: ~s failed on the connection (~p), reconnecting~n",
+                      [Method, Result]),
+            reset_pool(),
+            call(Method, Payload);
+        false ->
+            Result
+    end.
+
+call(Method, Payload) ->
+    try pe4kin:api_call(bot(), Method, {json, Payload})
+    catch Class:Reason -> {error, crashed, {Class, Reason}}
+    end.
+
+%% A transport failure (or pe4kin crashing on gun_pool's no_connection_available),
+%% not an error Telegram answered with: those would only fail again.
+-spec connection_lost(term()) -> boolean().
+connection_lost({error, http, _}) -> true;
+connection_lost({error, crashed, _}) -> true;
+connection_lost(_) -> false.
+
+%% One at a time: several processes may find the pool dead at once. (The
+%% lock id's second element is the holder, so it must be self().)
+reset_pool() ->
+    global:trans({{?MODULE, pool}, self()},
+                 fun() ->
+                         %% stop_pool/0 badmatches when there is no pool left to stop.
+                         try pe4kin_http:stop_pool() catch error:_ -> ok end,
+                         try pe4kin_http:start_pool()
+                         catch C:R -> io:format("TELEGRAM: pool restart failed: ~p:~p~n", [C, R])
+                         end
+                 end).
 
 failed(Error) ->
     io:format("TELEGRAM: send failed: ~p~n", [Error]),

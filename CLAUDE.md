@@ -134,7 +134,11 @@ kept as it was.
 
 **Shared APIs** (use these rather than re-rolling them):
 - `inky_telegram`: `send/2`, `send_pre/2` (monospace, split under Telegram's cap),
-  `owner/0` (`owner_chat_id` setting), `bot/0`. Never raises. Unprompted messages go
+  `owner/0` (`owner_chat_id` setting), `bot/0`. Never raises. A send that fails on the
+  connection (`{error, http, _}`, or pe4kin crashing) rebuilds pe4kin's send pool
+  (`pe4kin_http:stop_pool/0`, `start_pool/0`, serialised by `global:trans`) and retries
+  once: the pool's HTTP/2 connection has no keepalive and dies after ~20 min idle, and
+  until Nov 2026 every send then failed until a restart. Unprompted messages go
   via `message_user:send/1` (async, ordered).
 - `inky_env:get([section, key, ...], Default)`: settings through nested
   proplists/maps, read fresh each call; `undefined` counts as unset.
