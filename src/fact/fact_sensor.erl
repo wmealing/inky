@@ -72,6 +72,7 @@ store_stats() ->
 sample(Store, Extractor) ->
     #{facts => num(maps:get(total, Store, undefined)),
       observed => num(maps:get(observed, Extractor, undefined)),
+      skipped => num(maps:get(skipped, Extractor, undefined)),
       errors => num(maps:get(errors, Extractor, undefined)),
       llm_failed => num(maps:get(llm_failed, Extractor, undefined))}.
 
@@ -207,9 +208,14 @@ down_alerts(Reading) ->
 %% Messages arriving but no facts coming out. Deliberately measured as a delta
 %% across polls rather than off a timestamp: a quiet chat is not a stall, and
 %% the whole point of this alert is to catch a parser that has started
-%% throwing on everything it sees.
+%% throwing on everything it sees. Only messages the extractor tried count:
+%% skipped ones (commands such as "/hub volume up") yield no fact by design,
+%% and a burst of them once tripped this.
 stall_alerts(#{delta := Delta}) when is_map(Delta) ->
-    Observed = maps:get(observed, Delta, undefined),
+    Observed = case {maps:get(observed, Delta, undefined), maps:get(skipped, Delta, undefined)} of
+                   {O, S} when is_integer(O), is_integer(S) -> O - S;
+                   {O, _} -> O
+               end,
     Facts = maps:get(facts, Delta, undefined),
     Errors = maps:get(errors, Delta, undefined),
     Threshold = cfg(stall_observed, ?DEFAULT_STALL_OBSERVED),
