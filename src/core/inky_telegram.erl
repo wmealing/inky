@@ -11,13 +11,15 @@
 %%   edit_keyboard(ChatId, MessageId, Rows)
 %%                            swap that message's buttons
 %%   answer_callback(Id, Text) the small notice a button press shows
+%%   send_force_reply(ChatId, Text)
+%%                            a question with the reply box already open
 %%
 %% Sends never raise: a failure is logged and returned as {error, _}, so a
 %% flaky network can't crash whatever was replying. Unprompted messages go
 %% through message_user (send/1), which also sends them one at a time.
 
 -export([bot/0, owner/0, send/2, send_pre/2]).
--export([send_keyboard/3, edit_keyboard/3, answer_callback/2]).
+-export([send_keyboard/3, edit_keyboard/3, answer_callback/2, send_force_reply/2]).
 -ifdef(TEST).
 -export([pre_parts/1, html_escape/1, markup/1]).
 -endif.
@@ -67,6 +69,13 @@ edit_keyboard(ChatId, MessageId, Rows) ->
 answer_callback(Id, Text) ->
     api(<<"answerCallbackQuery">>,
         #{callback_query_id => Id, text => unicode:characters_to_binary(Text)}).
+
+%% The answer comes back as an ordinary message whose reply_to_message is
+%% this one.
+-spec send_force_reply(integer(), unicode:chardata()) -> ok | {error, term()}.
+send_force_reply(ChatId, Text) ->
+    deliver(#{chat_id => ChatId, text => unicode:characters_to_binary(Text),
+              reply_markup => #{force_reply => true}}).
 
 markup(Rows) ->
     #{inline_keyboard => [[#{text => unicode:characters_to_binary(Label), callback_data => Data}

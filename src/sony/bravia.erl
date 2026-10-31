@@ -24,14 +24,14 @@
 -export([power/0, volume/0, playing/0, inputs/0, all_inputs/0, model/0, apps/0]).
 %% Controls: all need the key (auth level `generic').
 -export([set_power/1, set_volume/1, set_mute/1, play/1, open_app/1]).
--export([remote_keys/0, press/1]).
+-export([remote_keys/0, press/1, set_text/1]).
 %% Pure, for tests.
 -export([parse_power/1, parse_volume/1, parse_playing/1, parse_inputs/1, parse_remote_keys/1,
          error_reason/1]).
 
 -define(HTTP_OPTS, [with_body, {pool, false}, {connect_timeout, 3000}, {recv_timeout, 5000}]).
 
--type error() :: {error, not_configured | needs_key | display_off | app_open
+-type error() :: {error, not_configured | needs_key | display_off | app_open | no_text_field
                          | {api, integer(), binary()} | term()}.
 -export_type([error/0]).
 
@@ -117,6 +117,16 @@ play(Uri) ->
 -spec open_app(binary()) -> ok | error().
 open_app(Uri) ->
     done(call(<<"appControl">>, <<"setActiveApp">>, [#{<<"uri">> => Uri, <<"data">> => <<>>}])).
+
+%% Type into the text box open on the TV (a search box, a login), replacing
+%% what's there. With none open the TV says "Illegal State" (7).
+-spec set_text(binary()) -> ok | error().
+set_text(Text) ->
+    case call(<<"appControl">>, <<"setTextForm">>, [Text]) of
+        {ok, _} -> ok;
+        {error, app_open} -> {error, no_text_field};
+        Error -> Error
+    end.
 
 %% The remote's keys as this TV names them: [{<<"Play">>, Code}, ...].
 -spec remote_keys() -> {ok, [{binary(), binary()}]} | error().

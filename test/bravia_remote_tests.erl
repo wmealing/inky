@@ -9,6 +9,7 @@ parse_test_() ->
      ?_assertEqual({volume, <<"-2">>}, P(<<"tv:v:down">>)),
      ?_assertEqual({power, false}, P(<<"tv:off">>)),
      ?_assertEqual(status, P(<<"tv:s">>)),
+     ?_assertEqual(type, P(<<"tv:t">>)),
      ?_assertEqual({input, 2}, P(<<"tv:i:2">>)),
      ?_assertEqual({app, 0}, P(<<"tv:a:0">>)),
      ?_assertEqual({page, apps}, P(<<"tv:p:apps">>)),
@@ -53,3 +54,13 @@ list_page_test() ->
                   [{["", <<"Video">>], <<"tv:i:2">>}],
                   [{"« Remote", <<"tv:p:main">>}]],
                  bravia_remote:list_page(Is, <<"tv:i:">>, 2)).
+
+reply_test() ->
+    ?assert(bravia_remote:is_reply(#{reply_to => bravia_remote:prompt()})),
+    ?assertNot(bravia_remote:is_reply(#{reply_to => <<"Volume 15.">>})),
+    ?assertNot(bravia_remote:is_reply(#{reply_to => undefined})),
+    ?assertNot(bravia_remote:is_reply(#{})),
+    ?assertEqual(pass, bravia_remote:reply(<<"hello">>, #{reply_to => undefined})).
+
+type_button_test() ->
+    ?assertEqual({ask, <<>>, bravia_remote:prompt()}, bravia_remote:callback(<<"tv:t">>, #{})).

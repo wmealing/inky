@@ -105,15 +105,17 @@ handle_info(Info, State) ->
 
 handle_message(ChatId, Text, Username, Message) ->
     io:format("TEXT: ~p from ~p~n", [Text, Username]),
+    Ctx = #{chat => ChatId, user => Username, reply_to => reply_to(Message)},
     case validate:for(Username) of
         true ->
             %% Recorded before acting on it; only allowed users' words are
-            %% worth remembering.
-            fact_extractor:observe(#{speaker => user, username => Username, chat_id => ChatId,
-                                     text => Text,
-                                     said_at => maps:get(<<"date">>, Message,
-                                                         erlang:system_time(second))}),
-            route(Text, #{chat => ChatId, user => Username});
+            %% worth remembering. Text sent to the TV isn't anyone's words.
+            bravia_remote:is_reply(Ctx) orelse
+                fact_extractor:observe(#{speaker => user, username => Username, chat_id => ChatId,
+                                         text => Text,
+                                         said_at => maps:get(<<"date">>, Message,
+                                                             erlang:system_time(second))}),
+            route(Text, Ctx);
         false ->
             inky_telegram:send(ChatId, <<"NOT VALID USER - STOP SENDING MESSAGES HERE">>)
     end.
@@ -135,6 +137,9 @@ handle_callback(Id, Data, Username, Where) ->
                 {answer, Notice, Rows} ->
                     inky_telegram:edit_keyboard(ChatId, MessageId, Rows),
                     notice(Id, ChatId, Notice);
+                {ask, Notice, Prompt} ->
+                    notice(Id, ChatId, Notice),
+                    inky_telegram:send_force_reply(ChatId, Prompt);
                 pass ->
                     inky_telegram:answer_callback(Id, <<>>)
             end
@@ -158,9 +163,11 @@ notice(Id, ChatId, Text) ->
 %%
 %% A handler is fun(Text, Ctx) -> {reply, Text} | {reply_pre, Text}
 %% | {reply_keyboard, Text, Rows} | pass,
-%% where Ctx is #{chat := ChatId, user := Username}.
+%% where Ctx is #{chat := ChatId, user := Username, reply_to := Text | undefined},
+%% reply_to being the text of the message this one replies to.
 routes() ->
-    [fun command/2,
+    [fun bravia_remote:reply/2,                                %% text for the TV
+     fun command/2,
      fun reminder:handle/2,                                    %% "remind me to ..."
      fun device_tool:handle/2,                                 %% "list all devices"
      fun bravia_command:handle/2,                              %% /tv
@@ -209,6 +216,10 @@ text_message(#{<<"message">> := #{<<"chat">> := #{<<"id">> := ChatId},
     {ok, ChatId, Text, Username, Message};
 text_message(_) ->
     ignore.
+
+%% The text of the message this one replies to, if any.
+reply_to(#{<<"reply_to_message">> := #{<<"text">> := T}}) when is_binary(T) -> T;
+reply_to(_) -> undefined.
 
 %% A button press: the callback's id (to answer it), its data, who pressed
 %% it, and {ChatId, MessageId} of the message it was under (undefined if

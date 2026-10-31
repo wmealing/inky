@@ -215,6 +215,11 @@ press is a `callback_query` update, which `inky` checks with `validate:for/1` an
 to `bravia_remote:callback/2`; the result shows as Telegram's brief notice (over 200
 characters goes to the chat), and the inputs/apps/more-keys pages swap the buttons on
 the same message. Buttons act through `bravia_command:run/1`, so wording matches `/tv`.
+Text goes to the TV's open text box with `appControl.setTextForm` v1.0 (error 7 means
+no box is open): `/tv type <text>` keeps the text's case, and the remote's ⌨️ Type
+button sends `bravia_remote:prompt/0` as a force_reply. A message replying to it
+(`reply_to` in the route Ctx) is typed by `bravia_remote:reply/2`, first in
+`routes/0`, and kept from the fact extractor. No state is held between the two.
 Typed commands act at once, no confirmation. `/tv` alone shows the status, a setup
 checklist (address, key) with the steps for whatever is missing, and the commands.
 With no address set, `bravia:find/0` asks every device the tracker sees online

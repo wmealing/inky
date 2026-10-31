@@ -31,6 +31,8 @@ parse_test_() ->
      ?_assertEqual({key, <<"ChannelUp">>, 1}, p(<<"channel up">>)),
      ?_assertEqual({key, <<"mediaaudiotrack">>, 1}, p(<<"key MediaAudioTrack">>)),
      ?_assertEqual(keys, p(<<"keys">>)),
+     ?_assertEqual({type, <<"stranger things">>}, p(<<"type Stranger Things">>)),
+     ?_assertEqual({unknown, <<"type">>}, p(<<"type">>)),
      ?_assertEqual({unknown, <<"down 50">>}, p(<<"down 50">>)),
      ?_assertEqual({unknown, <<"pause now">>}, p(<<"pause now">>)),
      ?_assertEqual({unknown, <<"dance">>}, p(<<"dance">>))].
@@ -71,3 +73,9 @@ match_app_test() ->
 not_for_us_test() ->
     ?assertEqual(pass, bravia_command:handle(<<"/tvs">>, #{})),
     ?assertEqual(pass, bravia_command:handle(<<"is the tv on">>, #{})).
+
+%% What reaches the TV keeps its case and inner spacing.
+typed_test_() ->
+    [?_assertEqual(<<"Stranger Things">>, bravia_command:typed(<<"type Stranger Things">>)),
+     ?_assertEqual(<<"a  b">>, bravia_command:typed(<<"  Type   a  b ">>)),
+     ?_assertEqual(<<"café"/utf8>>, bravia_command:typed(<<"type café"/utf8>>))].

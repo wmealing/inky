@@ -9,6 +9,7 @@
 %%   /tv apps               /tv app netflix
 %%   /tv play | pause | stop | back | home | ok | up | down 3 | next ...
 %%   /tv keys               /tv key <any key the TV lists>
+%%   /tv type <text>        into the text box open on the TV
 %%   /tv remote             all of it as buttons (bravia_remote)
 %%
 %% Typed explicitly, so they act at once (no confirmation). Everything but
@@ -19,7 +20,7 @@
 %% For bravia_remote, so its buttons act and word things as typing does.
 -export([run/1, problem/1]).
 %% Pure, for tests.
--export([parse/1, match_input/2, match_app/2, match_key/2]).
+-export([parse/1, typed/1, match_input/2, match_app/2, match_key/2]).
 
 -define(STEP, 5).
 -define(MAX_PRESSES, 10).
@@ -45,6 +46,7 @@ handle(Text, _Ctx) ->
         {match, []} -> {reply, overview()};
         {match, [Args]} ->
             case parse(Args) of
+                {type, _} -> {reply, run({type, typed(Args)})};
                 remote -> bravia_remote:message();
                 Cmd -> {reply, run(Cmd)}
             end;
@@ -77,6 +79,7 @@ parse(Args) ->
         [<<"open">> | Name] when Name =/= [] -> {app, iolist_to_binary(lists:join(" ", Name))};
         [<<"keys">>] -> keys;
         [<<"remote">>] -> remote;
+        [<<"type">> | Words] when Words =/= [] -> {type, iolist_to_binary(lists:join(" ", Words))};
         [<<"key">> | Name] when Name =/= [] -> {key, iolist_to_binary(Name), 1};
         [<<"press">> | Name] when Name =/= [] -> {key, iolist_to_binary(Name), 1};
         [<<"channel">>, <<"up">>] -> {key, <<"ChannelUp">>, 1};
@@ -100,6 +103,13 @@ presses(N) ->
         _ -> error
     catch _:_ -> error
     end.
+
+%% The text after "type", as written: parse/1 lowercases, and the TV
+%% should get "Stranger Things", spacing and all.
+-spec typed(binary()) -> binary().
+typed(Args) ->
+    [_Type, Text] = re:split(string:trim(Args), "\\s+", [{parts, 2}, unicode, {return, binary}]),
+    Text.
 
 volume([]) -> volume_status;
 volume([<<"up">>]) -> {volume, <<"+", (integer_to_binary(?STEP))/binary>>};
@@ -230,6 +240,8 @@ act({app, Name}) ->
             end;
         Err -> problem(Err)
     end;
+act({type, Text}) ->
+    said(bravia:set_text(Text), ["Typed \"", Text, "\" on the TV. Press OK or Enter to search."]);
 act(keys) ->
     case bravia:remote_keys() of
         {ok, Ks} -> ["The TV's remote keys: ", lists:join(", ", [N || {N, _} <- Ks]),
@@ -274,6 +286,8 @@ explain({error, needs_key}) ->
                  "set on the TV.\n\n", key_steps()];
         false -> ["That needs the TV's IP-control key.\n\n", key_steps()]
     end;
+explain({error, no_text_field}) ->
+    "There's no text box open on the TV. Open one (a search box, say), then send it again.";
 explain({error, display_off}) ->
     "The TV is in standby; turn it on first with /tv on.";
 explain({error, not_configured}) ->
@@ -352,4 +366,5 @@ commands() ->
     "/tv play, pause, stop, back, home, ok\n"
     "/tv up, down, left, right (or down 3), next, prev, forward, rewind\n"
     "/tv channel up, /tv keys, /tv key <name>\n"
+    "/tv type <text>: into the TV's open text box\n"
     "/tv remote: all of it as buttons".

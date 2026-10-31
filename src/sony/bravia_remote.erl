@@ -11,14 +11,20 @@
 %%   tv:k:<Key>        press a remote key, by the TV's name for it
 %%   tv:v:up | down    volume step       tv:on | tv:off   power
 %%   tv:s              status            tv:i:<N> | tv:a:<N>  input/app N
+%%   tv:t              ask for text to type on the TV
 %%   tv:p:main | inputs | apps | more:<Page>   show a page
 %% Inputs and apps go by position, since app titles can run long; the list
 %% is fetched again on the press.
 %%
 %% Everything acts through bravia_command:run/1, so the wording and the
 %% advice when something is missing are the same as typing /tv.
+%%
+%% Typing: the Type button sends prompt/0 with Telegram's reply box open
+%% (force_reply). A message replying to that prompt is typed on the TV by
+%% reply/2 (in inky:routes/0), so no state is kept between the two; and
+%% inky keeps such replies from the fact extractor (is_reply/1).
 
--export([message/0, callback/2]).
+-export([message/0, callback/2, reply/2, is_reply/1, prompt/0]).
 %% Pure, for tests.
 -export([main/0, more/2, list_page/3, parse/1]).
 
@@ -51,7 +57,9 @@ message() ->
 
 %% A button pressed: {answer, Notice} or {answer, Notice, NewButtons}, or
 %% pass when the press isn't one of ours.
--spec callback(binary(), map()) -> {answer, binary()} | {answer, binary(), list()} | pass.
+%% {ask, Notice, Prompt}: send Prompt with the reply box open.
+-spec callback(binary(), map()) -> {answer, binary()} | {answer, binary(), list()}
+                                   | {ask, binary(), binary()} | pass.
 callback(Data, _Ctx) ->
     case parse(Data) of
         pass -> pass;
@@ -67,6 +75,7 @@ parse(Data) ->
         [<<"tv">>, <<"on">>] -> {power, true};
         [<<"tv">>, <<"off">>] -> {power, false};
         [<<"tv">>, <<"s">>] -> status;
+        [<<"tv">>, <<"t">>] -> type;
         [<<"tv">>, <<"i">>, N] -> index(input, N);
         [<<"tv">>, <<"a">>, N] -> index(app, N);
         [<<"tv">>, <<"p">>, <<"main">>] -> {page, main};
@@ -87,6 +96,7 @@ act({key, Key}) -> {answer, bravia_command:run({key, Key, 1})};
 act({volume, Step}) -> {answer, bravia_command:run({volume, Step})};
 act({power, On}) -> {answer, bravia_command:run({power, On})};
 act(status) -> {answer, bravia_command:run(status)};
+act(type) -> {ask, <<>>, prompt()};
 act({input, I}) -> pick(bravia:all_inputs(), I, input);
 act({app, I}) -> pick(bravia:apps(), I, app);
 act({page, main}) -> {answer, <<>>, main()};
@@ -96,6 +106,21 @@ act({page, apps}) ->
     listed(bravia:apps(), fun(As) -> list_page(As, <<"tv:a:">>, 2) end);
 act({more, Page}) ->
     listed(bravia:remote_keys(), fun(Ks) -> more(Ks, Page) end).
+
+-spec prompt() -> binary().
+prompt() ->
+    <<"What should I type on the TV? Reply with the text.">>.
+
+%% A message replying to prompt/0: type it on the TV.
+reply(Text, Ctx) ->
+    case is_reply(Ctx) of
+        true -> {reply, bravia_command:run({type, Text})};
+        false -> pass
+    end.
+
+-spec is_reply(map()) -> boolean().
+is_reply(Ctx) ->
+    maps:get(reply_to, Ctx, undefined) =:= prompt().
 
 %% The input or app at position I of a fresh list, chosen by its title.
 pick({ok, Xs}, I, Kind) when I < length(Xs) ->
@@ -127,7 +152,7 @@ main() ->
      [{"🔉 Vol −", <<"tv:v:down">>}, {"🔇 Mute", <<"tv:k:Mute">>}, {"🔊 Vol +", <<"tv:v:up">>}],
      [{"CH −", <<"tv:k:ChannelDown">>}, {"CH +", <<"tv:k:ChannelUp">>}],
      [{"📥 Inputs", <<"tv:p:inputs">>}, {"📱 Apps", <<"tv:p:apps">>},
-      {"⋯ More", <<"tv:p:more:0">>}]].
+      {"⌨️ Type", <<"tv:t">>}, {"⋯ More", <<"tv:p:more:0">>}]].
 
 %% The TV's other keys, ?MORE_PER_PAGE to a page, with paging and a way back.
 -spec more([{binary(), binary()}], non_neg_integer()) -> list().
