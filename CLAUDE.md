@@ -20,6 +20,9 @@ rebar3 eunit            # tests (test/: tracking inference, validation, ARP pars
 
 There is no linter or CI configured yet.
 
+**Never run `make deploy`, `make deploy-full` or any other deploy target: deploying is
+the user's job.** Commit when asked, then leave the deploy to them.
+
 Deploying to the NUC: `make deploy` from the Mac. See `Makefile.md`. The NUC's Wi-Fi
 is a flaky USB MT7601U dongle; `systemd/net-watchdog.sh` (a root system service,
 `make install-netwatch`) reloads its driver when the router stops answering ping. The bot's
