@@ -5,6 +5,8 @@
 %%
 %%   remind me to call mum tomorrow at 7pm
 %%   remind me in 20 minutes to check the oven
+%%   set a reminder for me to go to sleep in 1 minute
+%%   can you remind me ...      tell me in 10 minutes to ...
 %%   reminders / what are my reminders?
 %%   cancel reminder 3 / cancel the oven reminder
 %%
@@ -12,14 +14,19 @@
 %% 7:00pm"), so a misreading shows at once. A "remind me" whose time can't
 %% be read is answered with what is understood, never passed to the model.
 %% reminder_server stores and sends them; reminder_time reads the time.
+%%
+%% Other ways of asking are rewritten to "remind me ..." first (normalize/1):
+%% "set a reminder for me to go to sleep in 1 minute" went to the model,
+%% which has no way to set one, said "Sure, I'll set a reminder", and
+%% nothing came (1 Nov 2026).
 
 -export([handle/2, when_text/2]).
 %% Pure, for tests.
--export([request/2]).
+-export([request/2, normalize/1]).
 
 -spec handle(binary(), #{chat := integer(), atom() => term()}) -> {reply, binary()} | pass.
 handle(Text, #{chat := Chat}) ->
-    T = string:trim(Text, both, " \t\n.!?"),
+    T = normalize(string:trim(Text, both, " \t\n.!?")),
     case command(string:lowercase(T)) of
         list -> {reply, list_text(reminder_server:list(Chat))};
         {cancel, Which} -> {reply, cancel_text(Which, reminder_server:cancel(Chat, Which))};
@@ -40,6 +47,33 @@ command(L) ->
         {_, _, {match, Words}, _} -> {cancel, iolist_to_binary(Words)};
         {_, _, _, {match, _}} -> create;
         _ -> pass
+    end.
+
+%% "set a reminder (for me) to X ...", "can you remind me ...", "reminder: X
+%% at 7pm", "tell me in 10 minutes to X", "wake me up at 7am" -> "remind me
+%% ...", without a trailing "from now". Anything else
+%% as it is. "tell/ping me" only with a time right after it, so "tell me at
+%% what time..." is still a question.
+-spec normalize(binary()) -> binary().
+normalize(T) ->
+    Polite = "^(?:(?:hey |ok |okay )?(?:can|could|would|will) you (?:please )?|please |pls )?",
+    Rules = [{Polite ++ "(?:set|add|create|make|schedule|put in)(?: me)?(?: a| an| one)? reminder"
+                       "(?: for me)?[:,]?\\s*(.*)$", "remind me \\1"},
+             {Polite ++ "remind me\\b\\s*(.*)$", "remind me \\1"},
+             {"^(?:new )?reminder(?: for me)?(?::|,| to)\\s*(.*)$", "remind me to \\1"},
+             {Polite ++ "(?:tell|ping|message|nudge|alert|text) me "
+                        "((?:in (?:\\d|an? |half)|at \\d|tomorrow|tonight).*)$", "remind me \\1"},
+             {Polite ++ "wake me(?: up)? ((?:in|at|tomorrow|on) .*)$", "remind me to wake up \\1"}],
+    %% "in 7 hours from now" says nothing "in 7 hours" doesn't.
+    re:replace(rewrite(T, Rules), "\\s+from now(?=\\s|$)", "", [caseless, unicode, {return, binary}]).
+
+rewrite(T, []) -> T;
+rewrite(T, [{Re, To} | Rest]) ->
+    case re:run(T, Re, [caseless, unicode]) of
+        {match, _} ->
+            string:trim(re:replace(T, Re, To, [caseless, unicode, {return, binary}]));
+        nomatch ->
+            rewrite(T, Rest)
     end.
 
 create(Chat, Text) ->

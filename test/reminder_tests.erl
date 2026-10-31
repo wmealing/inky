@@ -85,3 +85,31 @@ server_test_() ->
           ?_assertEqual([<<"overdue">>, <<"call mum">>], Kept),
           ?_assertEqual([<<"overdue">>, <<"call mum">>], AfterRestart)]
      end}.
+
+%% Other ways of asking for a reminder become "remind me ..."; anything
+%% else is left alone.
+normalize_test_() ->
+    N = fun reminder:normalize/1,
+    [?_assertEqual(<<"remind me to go to sleep in 1 minute">>,
+                   N(<<"set a reminder for me to go to sleep in 1 minute">>)),
+     ?_assertEqual(<<"remind me to call mum at 7pm">>, N(<<"Can you set a reminder to call mum at 7pm">>)),
+     ?_assertEqual(<<"remind me to stretch in 20 minutes">>, N(<<"add a reminder to stretch in 20 minutes">>)),
+     ?_assertEqual(<<"remind me in 5 minutes to check the oven">>, N(<<"please remind me in 5 minutes to check the oven">>)),
+     ?_assertEqual(<<"remind me to water the plants tomorrow">>, N(<<"reminder: water the plants tomorrow">>)),
+     ?_assertEqual(<<"remind me in 10 minutes to take the bread out">>, N(<<"tell me in 10 minutes to take the bread out">>)),
+     ?_assertEqual(<<"remind me">>, N(<<"set a reminder">>)),
+     ?_assertEqual(<<"remind me to wake up at 7am tomorrow">>, N(<<"wake me up at 7am tomorrow">>)),
+     ?_assertEqual(<<"remind me to wake up in 7 hours">>, N(<<"remind me to wake up in 7 hours from now">>)),
+     %% Not reminders.
+     ?_assertEqual(<<"tell me at what time the sun sets">>, N(<<"tell me at what time the sun sets">>)),
+     ?_assertEqual(<<"reminders">>, N(<<"reminders">>)),
+     ?_assertEqual(<<"cancel the oven reminder">>, N(<<"cancel the oven reminder">>)),
+     ?_assertEqual(<<"what is a reminder?">>, N(<<"what is a reminder?">>))].
+
+%% The phrasing that went to the model and was never set (1 Nov 2026) now
+%% reads as a reminder, with its time.
+set_a_reminder_test() ->
+    Now = erlang:system_time(second),
+    {ok, What, Due} = reminder:request(reminder:normalize(<<"set a reminder for me to go to sleep in 1 minute">>), Now),
+    ?assertEqual(<<"go to sleep">>, What),
+    ?assertEqual(60, Due - Now).

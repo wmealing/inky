@@ -204,7 +204,11 @@ Hardware control (lights, the Samsung appliances below) belongs here.
 **Reminders** (`src/reminder/`): "remind me to X tomorrow at 7pm" / "remind me in 20
 minutes to X", "reminders", "cancel reminder 3" / "cancel the oven reminder". Handled
 by `reminder:handle/2` in `inky:routes/0`, before the model: they write state, and a
-small model would say "sure!" and do nothing. A "remind me" whose time can't be read
+small model would say "sure!" and do nothing. Other phrasings ("set a reminder for me to
+X in 1 minute", "can you remind me", "reminder: X", "tell me in 10 minutes to X", "wake
+me up at 7am") are rewritten to "remind me ..." by `reminder:normalize/1` first: on 1 Nov
+2026 "set a reminder..." reached the model, which said it had set one. The system prompt
+also says the model can't set reminders and must point to "remind me". A "remind me" whose time can't be read
 gets a "when?" reply, never the model. `reminder_time:parse/2` reads times *forwards*
 ("at 7pm" is the next 7pm; a day alone is 9am; "today at 7am" after 7am is an error, not
 tomorrow); `fact_time` reads them for past events and is not reused. `reminder_server`
