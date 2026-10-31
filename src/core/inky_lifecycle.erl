@@ -24,11 +24,11 @@ started() ->
     inky_version:load(),
     Prev = read(),
     write({running, Now}),
-    message_user:send(start_text(Prev, Now)).
+    message_user:send(start_text(Prev, Now), <<"lifecycle">>).
 
 stopping() ->
     Text = ["inky (", host(), ") is shutting down.\nVersion: ", inky_version:get()],
-    case message_user:send_sync(Text, ?STOP_SEND_MS) of
+    case message_user:send_sync(Text, <<"lifecycle">>, ?STOP_SEND_MS) of
         ok -> ok;
         Err -> io:format("LIFECYCLE: goodbye not sent: ~p~n", [Err])
     end,

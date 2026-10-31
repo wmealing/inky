@@ -62,3 +62,31 @@ home_dir_test() ->
         os:putenv("HOME", Old),
         os:cmd("rm -rf " ++ Home)
     end.
+
+%% A message the bot started: no question, "started by", under "## Message".
+render_unprompted_test() ->
+    T = conversation_log:render(#{answer => <<"Reminder: go to sleep">>, by => <<"reminder">>,
+                                  asked_at => ?AT, chat => 42}),
+    ?assertMatch({match, _}, re:run(T, "\\n- started by: inky \\(reminder\\)\\n")),
+    ?assertMatch({match, _}, re:run(T, "## Message\\n\\nReminder: go to sleep\\n$")),
+    ?assertEqual(nomatch, re:run(T, "## Question|## Answer|answered by")).
+
+%% message_user logs what it sends, with its label; here Telegram isn't
+%% running, so the entry also carries why it wasn't sent.
+message_user_logged_test() ->
+    Dir = string:trim(os:cmd("mktemp -d")),
+    application:set_env(inky, conversations, [{dir, Dir}]),
+    {ok, Pid} = message_user:start_link(),
+    unlink(Pid),
+    try
+        {error, _} = message_user:send_sync(<<"Dryer has finished.">>, ["alert (", <<"appliances">>, ")"], 20000),
+        [File] = filelib:wildcard(filename:join([Dir, "*", "*.md"])),
+        {ok, Text} = file:read_file(File),
+        ?assertMatch({match, _}, re:run(Text, "- started by: inky \\(alert \\(appliances\\)\\)")),
+        ?assertMatch({match, _}, re:run(Text, "- error: not sent: ")),
+        ?assertMatch({match, _}, re:run(Text, "## Message\\n\\nDryer has finished.\\n$"))
+    after
+        gen_server:stop(Pid),
+        application:unset_env(inky, conversations),
+        os:cmd("rm -rf " ++ Dir)
+    end.

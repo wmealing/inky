@@ -324,8 +324,11 @@ for it, one Markdown file each, `<dir>/<date>/<HH-MM-SS.mmm>.md`, `dir` from the
 outside the release and the rsync'd source, so no deploy touches it). Each also says what answered (the route's name from
 `inky:routes/0`, or "model (<name>)"), how long it took, the tool steps, and inky_split's
 parts. `inky:route/3` records the fixed handlers; `ollama_worker` records model answers
-once complete (`answer_message/3` returns the log entry with the state). Never fails the
-caller.
+once complete (`answer_message/3` returns the log entry with the state). Messages the bot
+starts are logged too, with no question ("started by: inky (reminder)", text under
+"## Message"): `reminder_server` once Telegram has a reminder, and `message_user` for the
+rest, each caller giving a label (`send/2`, `send_sync/3`: "alert (<sensor>)",
+"presence", "lifecycle"). Never fails the caller.
 
 **Saving a reply** (`save_reply`, in `inky:routes/0`): "save this (plan) to
 learning.md", "write your last answer to plan.txt", "overwrite X with that" write

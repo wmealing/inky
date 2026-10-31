@@ -168,7 +168,7 @@ notify(SensorName, Message) ->
     io:format("SENSOR ALERT: ~s~n", [Text]),
     case whereis(message_user) of
         undefined -> ok;
-        _ -> message_user:send(Text)
+        _ -> message_user:send(Text, ["alert (", SensorName, ")"])
     end,
     speech:announce(alert, Message).
 

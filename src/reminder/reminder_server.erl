@@ -89,10 +89,13 @@ handle_info(_Info, S) ->
 terminate(_Reason, _S) ->
     dets:close(?TABLE).
 
-%% Sent and deleted, or kept for the retry.
+%% Sent and deleted, or kept for the retry. Logged once Telegram has it
+%% (a failed send is retried, and would be logged every minute).
 send(#{id := Id, chat := Chat, what := What, due := Due}, Now) ->
-    case inky_telegram:send(Chat, due_text(What, Due, Now)) of
+    Text = due_text(What, Due, Now),
+    case inky_telegram:send(Chat, Text) of
         ok ->
+            conversation_log:record(#{answer => Text, by => <<"reminder">>, chat => Chat}),
             speech:announce(reminder, <<"Reminder: ", What/binary>>),
             dets:delete(?TABLE, Id),
             dets:sync(?TABLE),

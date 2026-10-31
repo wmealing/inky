@@ -17,7 +17,11 @@
 %%   ...
 %%
 %% Written by inky for the fixed handlers in inky:routes/0 and by
-%% ollama_worker for the model, once the answer is complete. The answer is
+%% ollama_worker for the model, once the answer is complete. Messages the
+%% bot starts itself (reminders, sensor alerts, "X has left", start/stop
+%% notices) are logged too, by reminder_server and message_user, with no
+%% question: "started by" says what sent it, and the text is under
+%% "## Message". The answer is
 %% what was sent to Telegram for that message (exact tool output, the
 %% model's text), not the status message. The folder is the `conversations'
 %% app env `dir', default ~/conversations (on the NUC /home/bot/conversations):
@@ -33,7 +37,7 @@
 
 -define(DEFAULT_DIR, "~/conversations").
 
--type entry() :: #{question := binary(),
+-type entry() :: #{question => binary(),         %% absent: the bot started it
                    answer := binary(),
                    by := binary(),               %% "model (qwen2.5:7b)", "reminder", ...
                    user => binary(),
@@ -73,9 +77,13 @@ file_name(Dir, AtMs) ->
                                                [H, Mi, S, AtMs rem 1000]))]).
 
 -spec render(entry()) -> binary().
-render(#{question := Q, answer := A, by := By, asked_at := At} = E) ->
+render(#{answer := A, by := By, asked_at := At} = E) ->
     {{Y, Mo, D}, {H, Mi, S}} = calendar:system_time_to_local_time(At div 1000, second),
-    Facts = [["- answered by: ", By]]
+    Q = maps:get(question, E, undefined),
+    Facts = [case Q of
+                 undefined -> ["- started by: inky (", By, ")"];
+                 _ -> ["- answered by: ", By]
+             end]
             ++ [["- took: ", took(Ms)] || Ms <- [maps:get(took_ms, E, undefined)], is_integer(Ms)]
             ++ [["- steps: ", lists:join("; ", numbered(Steps))]
                 || Steps <- [maps:get(steps, E, [])], Steps =/= []]
@@ -90,8 +98,11 @@ render(#{question := Q, answer := A, by := By, asked_at := At} = E) ->
            _ -> []
        end, "\n\n",
        lists:join("\n", Facts), "\n\n",
-       "## Question\n\n", Q, "\n\n",
-       "## Answer\n\n", case A of <<>> -> "(nothing was sent)"; _ -> A end, "\n"]).
+       case Q of
+           undefined -> ["## Message\n\n", A, "\n"];
+           _ -> ["## Question\n\n", Q, "\n\n",
+                 "## Answer\n\n", case A of <<>> -> "(nothing was sent)"; _ -> A end, "\n"]
+       end]).
 
 numbered(Steps) ->
     [[integer_to_list(I), ". ", S] || {I, S} <- lists:zip(lists:seq(1, length(Steps)), Steps)].
