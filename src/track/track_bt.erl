@@ -16,15 +16,21 @@
 %%     `bluetoothctl info' about each MAC heard so far with no RSSI yet (a
 %%     [NEW] line carries none) or not seen before: that gives its RSSI,
 %%     address type (public | random) and name. Type and name are cached.
-%%  3. Report {bt, up} for each MAC heard that is configured as a {bt, _}
-%%     identifier, plus -- if discovery is on for `bt' (track:discovery/0) --
-%%     each one with a *stable* address heard at or above `discover_rssi'.
+%%  3. Add the devices paired with this machine (`bluetoothctl devices
+%%     Paired') that are connected now: a connected device needn't
+%%     advertise, and is certainly here.
+%%  4. Report {bt, up} for each MAC heard that is configured as a {bt, _}
+%%     identifier or paired, plus -- if discovery is on for `bt'
+%%     (track:discovery/0) -- each one with a *stable* address heard at or
+%%     above `discover_rssi'.
 %%
 %% Stable means public, or static random (the top two bits 11). Phones,
 %% watches and AirTags use resolvable private addresses that change every
 %% 15 minutes or so; discovering those would make a new "device" for each
-%% rotation, so they are only ever reported when configured, which is
-%% rarely useful. A device not heard loud enough to discover is still
+%% rotation. Pairing is the way to track a phone: the kernel then holds its
+%% identity key and resolves each rotating address back to the phone's
+%% identity address before BlueZ reports it, so it is heard under one
+%% address. Paired devices skip the RSSI floor: someone chose them. A device not heard loud enough to discover is still
 %% discovered on a later poll if it comes closer: the threshold keeps
 %% passing cars and next door's TV out of the list.
 %%
@@ -38,10 +44,10 @@
 -behaviour(gen_server).
 -behaviour(track_source).
 
--export([name/0, enabled/0, start_link/0, stats/0]).
+-export([name/0, enabled/0, start_link/0, stats/0, last_scan/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 %% Exported for tests and the shell.
--export([parse_scan/1, parse_info/1, stable/2, scan/2]).
+-export([parse_scan/1, parse_info/1, parse_devices/1, stable/2, scan/2]).
 
 -define(DEFAULT_INTERVAL, 60000).
 -define(DEFAULT_SCAN_S, 10).
@@ -62,7 +68,8 @@
                 polls = 0,
                 failures = 0,          %% consecutive failed polls
                 last_poll,             %% epoch seconds of last good poll
-                last_error}).
+                last_error,
+                last_scan}).           %% {At, [Row]}: everything the last scan heard
 
 name() -> <<"bt">>.
 
@@ -72,6 +79,16 @@ enabled() ->
 
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
+
+%% Everything the last good scan heard, rotating addresses and all, for
+%% bt_tool: {ok, At, [#{mac, name, rssi, type, maker, paired}]}.
+-spec last_scan() -> {ok, integer(), [map()]} | {error, not_running | no_scan_yet}.
+last_scan() ->
+    try gen_server:call(?MODULE, last_scan, 5000) of
+        undefined -> {error, no_scan_yet};
+        {At, Rows} -> {ok, At, Rows}
+    catch exit:_ -> {error, not_running}
+    end.
 
 stats() ->
     try gen_server:call(?MODULE, stats, 5000)
@@ -84,6 +101,8 @@ init([]) ->
     self() ! poll,
     {ok, #state{interval = Interval, scan_s = ScanS}}.
 
+handle_call(last_scan, _From, S) ->
+    {reply, S#state.last_scan, S};
 handle_call(stats, _From, S) ->
     {reply, #{polls => S#state.polls,
               failures => S#state.failures,
@@ -118,7 +137,8 @@ cfg() ->
 %% Applying a poll
 %%--------------------------------------------------------------------
 
-%% Heard: #{Mac => #{rssi, name, type}}, type only for MACs asked about.
+%% Heard: #{Mac => #{rssi, name, type, paired}}, type only for MACs asked
+%% about, paired only for paired ones.
 apply_poll({ok, Heard}, S) ->
     Now = erlang:system_time(second),
     Cache = remember(S#state.cache, Heard, Now),
@@ -126,15 +146,18 @@ apply_poll({ok, Heard}, S) ->
     Discover = lists:member(bt, maps:get(sources, track:discovery())),
     MinRssi = proplists:get_value(discover_rssi, cfg(), ?DEFAULT_DISCOVER_RSSI),
     Up = [{{bt, Mac}, hint(Name)}
-          || {Mac, #{rssi := Rssi}} <- maps:to_list(Heard),
+          || {Mac, #{rssi := Rssi} = H} <- maps:to_list(Heard),
              {Type, Name, _} <- [maps:get(Mac, Cache)],
-             lists:member({bt, Mac}, Configured)
+             lists:member({bt, Mac}, Configured) orelse maps:get(paired, H, false)
                  orelse (Discover andalso stable(Mac, Type)
                          andalso is_integer(Rssi) andalso Rssi >= MinRssi)],
     Idents = [I || {I, _} <- Up],
     [emit(I, up, Hint, Now) || {I, Hint} <- Up],
     [emit(I, down, #{}, Now) || I <- S#state.up, not lists:member(I, Idents)],
-    S#state{up = Idents, cache = Cache, heard = map_size(Heard),
+    Rows = [#{mac => Mac, name => Name, rssi => maps:get(rssi, H), type => Type,
+              maker => maps:get(maker, H, undefined), paired => maps:get(paired, H, false)}
+            || {Mac, H} <- maps:to_list(Heard), {Type, Name, _} <- [maps:get(Mac, Cache)]],
+    S#state{up = Idents, cache = Cache, heard = map_size(Heard), last_scan = {Now, Rows},
             polls = S#state.polls + 1, failures = 0, last_poll = Now,
             last_error = undefined};
 apply_poll({error, Reason}, S) ->
@@ -203,9 +226,22 @@ scan(ScanS, Cache) ->
     Rest = read_port(Port, Start + ScanS * 1000 + ?EXIT_GRACE_MS, []),
     catch port_close(Port),
     case parse_scan([Early, Rest]) of
-        {ok, Heard} -> {ok, maps:fold(fun merge_info/3, Heard, Asked)};
+        {ok, Heard} -> {ok, paired(maps:fold(fun merge_info/3, Heard, Asked))};
         {error, _} = E -> E
     end.
+
+%% Mark paired devices, and count connected ones as heard.
+paired(Heard) ->
+    Paired = parse_devices(os:cmd("bluetoothctl devices Paired 2>&1")),
+    Connected = parse_devices(os:cmd("bluetoothctl devices Connected 2>&1")),
+    WithConnected = lists:foldl(fun({Mac, Name}, Acc) -> heard(Mac, #{name => Name}, Acc) end,
+                                Heard, [D || {M, _} = D <- Connected, lists:keymember(M, 1, Paired)]),
+    lists:foldl(fun({Mac, _}, Acc) ->
+                        case maps:find(Mac, Acc) of
+                            {ok, H} -> Acc#{Mac => H#{paired => true}};
+                            error -> Acc
+                        end
+                end, WithConnected, Paired).
 
 %% The info lookup ran before the scan ended, so the scan may still have
 %% news (a later RSSI, a name): it wins where it has a value.
@@ -269,6 +305,7 @@ scan_line(Line, Acc) ->
                               "[.:]\\s*(.*)$", [{capture, all_but_first, binary}, unicode]) of
                 {match, [<<"RSSI">>, V]} -> heard(Mac, #{rssi => rssi(V)}, Acc);
                 {match, [<<"Name">>, V]} -> heard(Mac, #{name => alias_name(Mac, V)}, Acc);
+                {match, [<<"ManufacturerData">>, V]} -> heard(Mac, #{maker => maker_id(V)}, Acc);
                 {match, _} -> heard(Mac, #{}, Acc);
                 nomatch -> Acc
             end;
@@ -297,6 +334,15 @@ alias_name(Mac, Alias0) ->
         false -> Alias
     end.
 
+%% `bluetoothctl devices [Filter]' -> [{Mac, Name | undefined}].
+%%   Device 48:5F:99:88:1C:80 TV
+parse_devices(Out) ->
+    [{Mac, alias_name(Mac, Alias)}
+     || Line <- binary:split(clean(Out), <<"\n">>, [global]),
+        {match, [Mac0, Alias]} <- [re:run(Line, "^Device ([0-9A-Fa-f:]{17}) ?(.*)$",
+                                          [{capture, all_but_first, binary}, unicode])],
+        Mac <- [string:lowercase(Mac0)]].
+
 %% `bluetoothctl info', during a scan -> #{type, name, rssi}. RSSI is only
 %% there while discovery is on and the device has been heard.
 %%   Device 48:5F:99:88:1C:80 (public)
@@ -310,7 +356,29 @@ parse_info(Out) ->
            end,
     #{type => Type,
       name => field(Clean, "Name", fun string:trim/1),
-      rssi => field(Clean, "RSSI", fun rssi/1)}.
+      rssi => field(Clean, "RSSI", fun rssi/1),
+      maker => case field(Clean, "ManufacturerData.Key", fun maker_id/1) of
+                   undefined -> service_maker(Clean);
+                   Id -> Id
+               end}.
+
+%% "Key: 0x0075 (117)" or "0x0075 (117)" -> 16#75: the Bluetooth SIG
+%% company id of whoever made the device.
+maker_id(V) ->
+    case re:run(V, "0x([0-9a-fA-F]{1,4})", [{capture, all_but_first, list}]) of
+        {match, [H]} -> list_to_integer(H, 16);
+        nomatch -> undefined
+    end.
+
+%% No manufacturer data: a 16-bit service UUID the SIG gave a company
+%% (0000fdxx/0000fexx) still names it, and bluetoothctl prints the name:
+%%   UUID: Google                    (0000fea0-0000-1000-8000-00805f9b34fb)
+service_maker(Text) ->
+    case re:run(Text, "UUID: ([^\\n(]+?)\\s*\\(0000f[de][0-9a-f]{2}-",
+                [{capture, all_but_first, binary}, unicode]) of
+        {match, [Name]} -> Name;
+        nomatch -> undefined
+    end.
 
 field(Text, Key, Fun) ->
     case re:run(Text, "\n\\s*" ++ Key ++ ": ([^\n]+)", [{capture, all_but_first, binary}, unicode]) of

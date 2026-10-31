@@ -401,7 +401,14 @@ scope `track`, then `track_store`, then `track_engine`, then `track_source_sup`.
   BlueZ clears RSSI when the scan stops). It sends `{bt, up}` for `{bt, Mac}` identifiers,
   home evidence like `{lan, up}`. It only discovers *stable* addresses (public, or static
   random: top bits 11) heard at `discover_rssi` (-80) or louder; phones' rotating
-  addresses are skipped.
+  addresses are skipped. A phone is tracked by pairing it with the NUC: the kernel then
+  resolves its rotating addresses to one identity address. Paired devices are always
+  reported (no RSSI floor), and a connected one counts as heard even if silent.
+- `bt_tool` (`list_bluetooth`, and `bt_tool:handle/2` in `inky:routes/0` for `/bluetooth`
+  and anything asking about Bluetooth devices) shows the raw last scan
+  (`track_bt:last_scan/0`), rotating addresses included: name or MAC, maker (SIG company
+  id from manufacturer data, else a company service UUID's name), dBm, and
+  paired/fixed/rotating. Not the inventory; nothing in it is stored.
 - **Auto-discovery**: an unknown identifier from a source in `track:discovery()`
   (default `[lan, erl, bt]`) gets a device with `origin = discovered`, no owner, and the
   identifier itself as its id. Never an atom, since it comes from the network. Config

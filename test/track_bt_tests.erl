@@ -25,7 +25,7 @@
 parse_scan_test() ->
     {ok, Heard} = track_bt:parse_scan(?SCAN),
     ?assertEqual(#{rssi => -99, name => undefined}, maps:get(<<"4b:c1:1f:0e:8f:17">>, Heard)),
-    ?assertEqual(#{rssi => -42, name => <<"TV">>}, maps:get(<<"48:5f:99:88:1c:80">>, Heard)),
+    ?assertEqual(#{rssi => -42, name => <<"TV">>, maker => 16#0f}, maps:get(<<"48:5f:99:88:1c:80">>, Heard)),
     %% A new device's alias is its dashed MAC: no name.
     ?assertEqual(#{rssi => undefined, name => undefined}, maps:get(<<"6c:dd:27:a7:95:a4">>, Heard)),
     ?assertEqual(<<"Seren's Bedroom">>, maps:get(name, maps:get(<<"4b:c1:1f:0e:8f:18">>, Heard))),
@@ -50,14 +50,33 @@ parse_scan_old_rssi_test() ->
     ?assertEqual(-61, maps:get(rssi, maps:get(<<"aa:bb:cc:dd:ee:ff">>, Heard))).
 
 parse_info_test() ->
-    ?assertEqual(#{type => public, name => <<"TV">>, rssi => -43},
+    ?assertEqual(#{type => public, name => <<"TV">>, rssi => -43, maker => 16#0f},
                  track_bt:parse_info("Device 48:5F:99:88:1C:80 (public)\n\tName: TV\n\tAlias: TV\n"
-                                     "\tPaired: no\n\tRSSI: 0xffffffd5 (-43)\n")),
-    ?assertEqual(#{type => random, name => undefined, rssi => undefined},
+                                     "\tPaired: no\n\tManufacturerData.Key: 0x000f (15)\n"
+                                     "\tRSSI: 0xffffffd5 (-43)\n")),
+    ?assertEqual(#{type => random, name => undefined, rssi => undefined, maker => undefined},
                  track_bt:parse_info("Device 6C:DD:27:A7:95:A4 (random)\n\tAlias: 6C-DD-27-A7-95-A4\n")),
-    ?assertEqual(#{type => random, name => undefined, rssi => undefined},
+    %% No manufacturer data: the company's service UUID names it.
+    ?assertEqual(<<"Google">>,
+                 maps:get(maker, track_bt:parse_info(
+                                   "Device 4B:C1:1F:0E:8F:17 (random)\n"
+                                   "\tUUID: Google                    (0000fea0-0000-1000-8000-00805f9b34fb)\n"
+                                   "\tRSSI: 0xffffff9d (-99)\n"))),
+    ?assertEqual(#{type => random, name => undefined, rssi => undefined, maker => undefined},
                  track_bt:parse_info("Device AA:BB:CC:DD:EE:FF not available\n")),
-    ?assertEqual(#{type => random, name => undefined, rssi => undefined}, track_bt:parse_info("")).
+    ?assertEqual(#{type => random, name => undefined, rssi => undefined, maker => undefined},
+                 track_bt:parse_info("")).
+
+scan_maker_test() ->
+    {ok, Heard} = track_bt:parse_scan(?SCAN),
+    ?assertEqual(16#0f, maps:get(maker, maps:get(<<"48:5f:99:88:1c:80">>, Heard))).
+
+parse_devices_test() ->
+    ?assertEqual([{<<"48:5f:99:88:1c:80">>, <<"TV">>}, {<<"6c:dd:27:a7:95:a4">>, undefined}],
+                 track_bt:parse_devices("Device 48:5F:99:88:1C:80 TV\n"
+                                        "Device 6C:DD:27:A7:95:A4 6C-DD-27-A7-95-A4\n")),
+    ?assertEqual([], track_bt:parse_devices("")),
+    ?assertEqual([], track_bt:parse_devices("No default controller available\n")).
 
 stable_test() ->
     ?assert(track_bt:stable(<<"48:5f:99:88:1c:80">>, public)),
