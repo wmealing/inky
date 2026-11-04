@@ -17,6 +17,12 @@
 	 %% {bravia, [{mac, "48:5f:99:88:1c:7f"}, {psk, "your-key"}]},
 	 %% A Google Cast display/speaker, e.g. a Nest Hub (cast_sensor, /hub).
 	 %% {google_cast, [{mac, "3c:31:74:01:ba:87"}]},
+	 %% A Weber iGrill Bluetooth thermometer (igrill_sensor, /grill), over BlueZ
+	 %% with busctl. /grill offers the MAC once /bluetooth has heard it. Alerts
+	 %% when a probe reaches its target, below low_battery percent, and if a
+	 %% probe or the iGrill goes before the target. These are the defaults.
+	 %% {igrill, [{mac, "70:91:8f:00:00:00"}, {adapter, "hci0"},
+	 %%           {interval, 30000}, {low_battery, 15}]},
 	 %% Speaking on it (speech): a local engine (piper if piper_model is set,
 	 %% else espeak-ng or flite), clips served on `port' for the Hub to fetch.
 	 %% announce: which messages are also spoken (reminder, alert, presence).

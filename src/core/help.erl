@@ -40,6 +40,7 @@ command_lines() ->
      <<"\"list all devices\" (or /devices) -- everything on the network, online or not">>,
      <<"/tv -- the Sony TV: status, setup, on/off, volume, inputs, apps">>,
      <<"/hub -- the Nest Hub: status, setup, say something, volume, play a link">>,
+     <<"/grill -- the iGrill thermometer: status, setup, set a probe's target (/grill 63)">>,
      <<"/owners -- who owns which device">>,
      <<"\"where is X\", \"X belongs to Y\", \"I am <name>\" -- device ownership">>,
      <<"\"call <device> Sony TV\", \"rename X to Y\" -- name a device">>,

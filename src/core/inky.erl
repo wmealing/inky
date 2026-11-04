@@ -176,6 +176,7 @@ routes() ->
      {<<"bluetooth">>, fun bt_tool:handle/2},                  %% "what bluetooth devices..."
      {<<"/tv">>, fun bravia_command:handle/2},
      {<<"/hub">>, fun cast_command:handle/2},
+     {<<"/grill">>, fun igrill_command:handle/2},
      {<<"track_chat">>, fun(T, #{user := U}) -> track_chat:handle(T, U) end},  %% "graviton belongs to athene"
      {<<"run">>, fun run_command/2}].   %% "run date -u", so the model can't invent output
 

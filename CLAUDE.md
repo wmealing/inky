@@ -79,7 +79,7 @@ purely for people:
 - `src/controllers/`: things that change the world (`inky_controller`):
   `inky_controllers`, `execute_tool`, `write_file_tool`.
 - `src/track/`, `src/fact/`, `src/samsung/`, `src/sony/`, `src/cast/`, `src/speech/`,
-  `src/reminder/`: whole features. Each keeps its own
+  `src/reminder/`, `src/igrill/`: whole features. Each keeps its own
   sensor and tool/controller (`track_sensor`, `fact_tool`, `samsung_sensor`,
   `samsung_controller`, ...) with it rather than in the folders above.
 - `include/`: all `.hrl` files.
@@ -275,6 +275,21 @@ is called by reminder_server (`reminder`), sensor alerts (`alert`) and track_awa
 `quiet_hours` (22-7), and not over another app unless `interrupt`. It never fails the
 caller: the Telegram message is the record. inets is in inky.app.src, so the release
 needs `make deploy-full` once.
+
+**iGrill thermometer** (`src/igrill/`): `igrill` talks GATT through BlueZ over D-Bus
+with `busctl` (a port, no shell, one call per step). `GetManagedObjects --json` fails on
+busctl 259 ("Failed to dump DBus message to JSON"), so characteristics are found with
+`busctl tree --list` and asked their UUID each. Each connection must be authenticated: an
+all-zero 16-byte app challenge, then the device's challenge written back unchanged (no AES
+key). Temperatures are 2 bytes LE in the device's unit (`06ef0001`: 0 = °F), 63536 =
+unplugged / no target; a threshold is 4 bytes (low alarm, always 63536, then the target).
+Connects only when track_bt's last scan heard it (a trusted iGrill that's off would
+otherwise cost a 20s Connect per poll), marks it Trusted so BlueZ keeps it, and holds the
+connection, so the Weber app can't connect meanwhile. `igrill_sensor` ("grill") treats off
+or out of range as a reading; alerts for target reached (held until unplugged or
+retargeted), a probe unplugged or the iGrill lost short of its target, and low battery.
+Targets are the device's own thresholds: `/grill 63` (`igrill_command`) writes one, on
+the sensor's connection only. Settings: `{igrill, [{mac, ...}]}`.
 
 `track:address(Section)` (host, or the tracker's IP for `mac`) and
 `track:probe_online(Fun, Ms)` (ask every device at home, in parallel) are shared by the
