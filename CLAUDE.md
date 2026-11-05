@@ -29,6 +29,19 @@ is a flaky USB MT7601U dongle; `systemd/net-watchdog.sh` (a root system service,
 systemd user unit is tracked in `systemd/inky.service` and installed by every deploy,
 so edit it there rather than on the NUC.
 
+### The todo queue (`todo/`)
+
+`todo/process-todo.sh` works through `~/inky-work/todo.md` on the NUC with Claude Code
+(`claude -p`), one line at a time, filling `todo/prompt-todo.txt` (beside it). Deploy
+puts both in `~/inky/todo/`, and both deploys link `~/bin/process-todo.sh` to it
+(`INSTALL_TODO` in the Makefile; a plain file there is replaced). Claude runs in `~/inky-work`, reads `~/inky`, the journal and
+`~/conversations`, and writes `~/inky-work/todo-results/<timestamp>.md` (a proposed fix
+as a diff: `~/inky` is the rsync'd deploy copy, so edits there would be lost), or
+`todo-item-<timestamp>.md` when blocked; each run's output goes to `todo-log/`. An item
+leaves the queue only once its run succeeds; a failure stops the queue. Permissions are
+fixed flags (no approvals unattended): edits only in `~/inky-work`, the real
+`~/inky/config/sys.config`/`bot.config` refused, and no general shell file commands.
+
 ### Running as a release
 
 `rebar.config` defines a `relx` release (`inky`) plus a `prod` profile that bundles ERTS.

@@ -4,6 +4,7 @@
 #   make deploy-full   whole release (needed after sys.config or dependency changes)
 #   make status | logs | restart | stop | start
 #   make version       which deploy the NUC is running
+#                      (both deploys also link ~/bin/process-todo.sh to todo/)
 #   make install-netwatch  install/update the Wi-Fi watchdog (root; asks for sudo)
 #   make local-start | local-stop | local-restart | local-status | local-logs | local-console
 #                      run inky on THIS machine instead (see below)
@@ -89,6 +90,14 @@ INSTALL_UNIT = mkdir -p $(UNIT_DIR); \
   loginctl show-user "$$(id -un)" -p Linger | grep -q =yes || \
     echo "!! linger is off: the bot will not start at boot until someone logs in (loginctl enable-linger)";
 
+# ~/bin/process-todo.sh is a link to the todo runner that arrives with the
+# source (todo/), so it is always the deployed version. Made, or a plain
+# file there replaced, only when it isn't that link already.
+TODO_LINK    = $$HOME/$(SRC_DIR)/todo/process-todo.sh
+INSTALL_TODO = mkdir -p bin; \
+  [ "$$(readlink bin/process-todo.sh)" = "$(TODO_LINK)" ] || { \
+    ln -sfn "$(TODO_LINK)" bin/process-todo.sh; echo "linked ~/bin/process-todo.sh -> $(TODO_LINK)"; };
+
 # Only the inky application changes, so the runtime, vm.args (cookie),
 # sys.config and data/ are left alone. The boot files must come too: the
 # release runs in embedded mode, which loads only the modules its boot
@@ -100,6 +109,7 @@ deploy: test build
 	  rsync -a --exclude vm.args --exclude sys.config \
 	    $(SRC_DIR)/_build/prod/rel/inky/releases/$(VSN)/ $(REL_DIR)/releases/$(VSN)/; \
 	  $(INSTALL_UNIT) \
+	  $(INSTALL_TODO) \
 	  systemctl --user restart inky'
 	@$(MAKE) --no-print-directory status
 
@@ -119,6 +129,7 @@ deploy-full: test build
 	  sed -i "s/^-setcookie .*/-setcookie $$COOKIE/" $$VMARGS; \
 	  chmod 600 $$VMARGS $(REL_DIR)/releases/$(VSN)/sys.config; \
 	  $(INSTALL_UNIT) \
+	  $(INSTALL_TODO) \
 	  systemctl --user start inky'
 	@$(MAKE) --no-print-directory status
 
