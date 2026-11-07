@@ -17,15 +17,21 @@
 %%
 %% Settings: {speech, [{engine, auto}, {piper_model, "/path/voice.onnx"},
 %%                     {voice, "en-gb"},          %% espeak-ng only
+%%                     {speed, 0.85},             %% 1.0 = the engine's own pace
 %%                     {port, 8099},              %% where the Hub fetches from
 %%                     {announce, [reminder, alert]},   %% also: presence
 %%                     {quiet_hours, {22, 7}},    %% or none
-%%                     {interrupt, false}]}       %% true: speak over playing media
+%%                     {interrupt, false},        %% true: speak over playing media
+%%                     {lead_in_ms, 1500}]}       %% silence before each clip
+%%
+%% The lead-in is there because the Hub swallows the start of a clip while
+%% the media receiver launches and its audio wakes: "all your base are
+%% belong to us" came out as "long to us".
 
 -export([start_link/0, say/1, announce/2, engine/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 %% Pure, for tests.
--export([wav_seconds/1, quiet/2, wanted/3]).
+-export([wav_seconds/1, pad_wav/2, quiet/2, wanted/3]).
 
 -define(DIR, "data/speech").
 -define(DEFAULT_PORT, 8099).
@@ -33,6 +39,11 @@
 -define(KEEP_FILES, 50).
 %% After the clip, before stopping the player.
 -define(TAIL_MS, 1500).
+-define(LEAD_IN_MS, 1500).
+%% Engines' own pace is brisk for a speaker across the room.
+-define(SPEED, 0.85).
+%% espeak-ng's and say's default words per minute.
+-define(WPM, 175).
 
 -record(state, {http, port}).
 
@@ -58,9 +69,17 @@ engine() ->
     Candidates = [{piper, "piper"} || Model =/= undefined]
                  ++ [{espeak, "espeak-ng"}, {flite, "flite"}, {say, "say"}],
     case [{E, P} || {E, Exe} <- Candidates, Wanted =:= auto orelse Wanted =:= E,
-                    P <- [os:find_executable(Exe)], P =/= false] of
+                    P <- [find_executable(Exe)], P =/= false] of
         [Found | _] -> Found;
         [] -> undefined
+    end.
+
+%% On PATH, or in ~/.local/bin: piper isn't packaged, so it's installed
+%% there, and the systemd user unit's PATH is only /usr/local/bin:/usr/bin.
+find_executable(Exe) ->
+    case os:find_executable(Exe) of
+        false -> os:find_executable(Exe, inky_files:expand("~/.local/bin"));
+        P -> P
     end.
 
 %%--------------------------------------------------------------------
@@ -171,7 +190,8 @@ speak(Text, #state{port = Port}) ->
 %% The clip for Text, made once: named by a hash of engine and text, so
 %% saying the same thing again reuses it.
 clip(Text, {Engine, Exe}) ->
-    Name = binary:encode_hex(crypto:hash(sha256, term_to_binary({Engine, voice(), Text}))),
+    Lead = inky_env:get([speech, lead_in_ms], ?LEAD_IN_MS),
+    Name = binary:encode_hex(crypto:hash(sha256, term_to_binary({Engine, voice(), speed(), Lead, Text}))),
     File = filename:join(?DIR, [string:lowercase(binary_to_list(binary:part(Name, 0, 24))), ".wav"]),
     case filelib:is_regular(File) of
         true -> {ok, File};
@@ -182,7 +202,7 @@ clip(Text, {Engine, Exe}) ->
             file:delete(TextFile),
             prune(),
             case {Result, filelib:file_size(File)} of
-                {ok, Size} when Size > 44 -> {ok, File};
+                {ok, Size} when Size > 44 -> lead_in(File, Lead);
                 {ok, _} -> {error, {no_audio, Engine}};
                 Err -> Err
             end
@@ -191,14 +211,27 @@ clip(Text, {Engine, Exe}) ->
 %% Arguments only -- no shell, except piper, which reads stdin: there the
 %% shell gets every value as a positional parameter, never as code.
 args(piper, Exe, Out, In) ->
-    {"/bin/sh", ["-c", "exec \"$0\" --model \"$1\" --output_file \"$2\" < \"$3\"",
-                 Exe, inky_env:get([speech, piper_model], ""), Out, In]};
+    {"/bin/sh", ["-c", "exec \"$0\" --model \"$1\" --output_file \"$2\" --length_scale \"$4\" < \"$3\"",
+                 Exe, inky_env:get([speech, piper_model], ""), Out, In, stretch()]};
 args(espeak, Exe, Out, In) ->
-    {Exe, case voice() of undefined -> []; V -> ["-v", V] end ++ ["-w", Out, "-f", In]};
+    {Exe, case voice() of undefined -> []; V -> ["-v", V] end
+          ++ ["-s", wpm(), "-w", Out, "-f", In]};
 args(flite, Exe, Out, In) ->
-    {Exe, ["-f", In, "-o", Out]};
+    {Exe, ["--setf", "duration_stretch=" ++ stretch(), "-f", In, "-o", Out]};
 args(say, Exe, Out, In) ->
-    {Exe, ["-o", Out, "--file-format=WAVE", "--data-format=LEI16@22050", "-f", In]}.
+    {Exe, ["-r", wpm(), "-o", Out, "--file-format=WAVE", "--data-format=LEI16@22050", "-f", In]}.
+
+%% How fast to talk, as a multiple of the engine's own pace: espeak-ng and
+%% say take words per minute, piper and flite a duration stretch (its inverse).
+speed() ->
+    case inky_env:get([speech, speed], ?SPEED) of
+        N when is_number(N), N >= 0.3, N =< 3 -> N;
+        _ -> ?SPEED
+    end.
+
+wpm() -> integer_to_list(round(?WPM * speed())).
+
+stretch() -> float_to_list(1 / speed(), [{decimals, 2}]).
 
 voice() ->
     case inky_env:get([speech, voice], undefined) of
@@ -234,6 +267,19 @@ prune() ->
     [file:delete(F) || F <- Old],
     ok.
 
+%% Put Ms of silence before the audio. A file that isn't a WAV we can read
+%% is left as the engine wrote it.
+lead_in(File, Ms) ->
+    {ok, Bin} = file:read_file(File),
+    case pad_wav(Bin, Ms) of
+        {ok, Padded} ->
+            ok = file:write_file(File, Padded),
+            {ok, File};
+        error ->
+            io:format("SPEECH: can't add a lead-in to ~s: not a PCM WAV~n", [File]),
+            {ok, File}
+    end.
+
 read_head(File) ->
     {ok, F} = file:open(File, [read, binary, raw]),
     try file:read(F, 4096) of {ok, B} -> {B, filelib:file_size(File)}; _ -> {<<>>, 0}
@@ -260,6 +306,38 @@ chunks(<<_Id:4/binary, Len:32/little, Rest/binary>>, Rate, Size) when byte_size(
     chunks(Rest2, Rate, Size);
 chunks(_, _Rate, _Size) ->
     5.0.
+
+%% The WAV with Ms of silence before its audio, its RIFF and data sizes
+%% updated. (pure)
+-spec pad_wav(binary(), non_neg_integer()) -> {ok, binary()} | error.
+pad_wav(Bin, Ms) when Ms =< 0 ->
+    {ok, Bin};
+pad_wav(<<"RIFF", _:32, "WAVE", Chunks/binary>>, Ms) ->
+    pad_chunks(Chunks, undefined, Ms, []);
+pad_wav(_, _Ms) ->
+    error.
+
+pad_chunks(<<"fmt ", Len:32/little, Fmt:Len/binary, Rest/binary>>, _Fmt, Ms, Acc) ->
+    pad_chunks(Rest, Fmt, Ms, [Acc, <<"fmt ", Len:32/little>>, Fmt]);
+pad_chunks(<<"data", Len:32/little, Rest/binary>>,
+           <<1:16/little, _Ch:16, _:32, ByteRate:32/little, Align:16/little, Bits:16/little, _/binary>>,
+           Ms, Acc) when Align > 0 ->
+    %% Streaming writers leave the size as 0 or ~0: the data runs to the end.
+    DataLen = case Len of 0 -> byte_size(Rest); 16#FFFFFFFF -> byte_size(Rest); _ -> min(Len, byte_size(Rest)) end,
+    <<Data:DataLen/binary, After/binary>> = Rest,
+    %% Whole frames, and an even count so the chunks after keep their alignment.
+    Step = Align * 2,
+    PadLen = ByteRate * Ms div 1000 div Step * Step,
+    Silence = binary:copy(<<(case Bits of 8 -> 128; _ -> 0 end)>>, PadLen),
+    Body = iolist_to_binary([Acc, <<"data", (DataLen + PadLen):32/little>>, Silence, Data, After]),
+    {ok, <<"RIFF", (4 + byte_size(Body)):32/little, "WAVE", Body/binary>>};
+pad_chunks(<<"data", _/binary>>, _Fmt, _Ms, _Acc) ->
+    error;
+pad_chunks(<<Id:4/binary, Len:32/little, Rest/binary>>, Fmt, Ms, Acc) when byte_size(Rest) >= Len ->
+    <<Chunk:Len/binary, Rest2/binary>> = Rest,
+    pad_chunks(Rest2, Fmt, Ms, [Acc, <<Id/binary, Len:32/little>>, Chunk]);
+pad_chunks(_, _Fmt, _Ms, _Acc) ->
+    error.
 
 %% This machine's address as the Hub sees it: the source of a route to it.
 local_ip(Host) ->

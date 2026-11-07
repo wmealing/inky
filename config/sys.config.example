@@ -28,6 +28,7 @@
 	 %% announce: which messages are also spoken (reminder, alert, presence).
 	 %% {speech, [{announce, [reminder, alert]}, {quiet_hours, {22, 7}},
 	 %%           {interrupt, false}, {port, 8099},
+	 %%           {speed, 0.85},   %% slower < 1.0 < faster
 	 %%           {piper_model, "/home/bot/.local/share/piper/en_GB-alan-medium.onnx"}]},
 	 %% Every query and its answer, one Markdown file each (conversation_log).
 	 %% "~" is the bot user's home. This is the default.

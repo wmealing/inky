@@ -289,7 +289,15 @@ file, never a command line (piper's stdin goes through `sh -c` with positional p
 Clips live in `data/speech` (hash-named, cached, newest 50 kept) and are served by an
 inets httpd on `port` (8099; Fedora's workstation zone allows 1025-65535) whose
 document_root is that folder only. `say/1` loads the clip on the Hub and, after its WAV
-length, stops that session so the Hub goes back to its photo frame. `announce(Kind, Text)`
+length, stops that session so the Hub goes back to its photo frame. Every clip starts
+with `lead_in_ms` (1500) of silence (`pad_wav/2`): the Hub swallows the first second or
+two while the receiver launches, so "all your base are belong to us" was "long to us".
+`speed` (0.85) slows every engine alike: words per minute for espeak-ng and say,
+a duration stretch (`--length_scale`, `duration_stretch`) for piper and flite.
+On the NUC piper is the upstream release build in `~/.local/opt/piper`, linked from
+`~/.local/bin/piper`, with voices in `~/.local/share/piper`; engines are looked for
+in `~/.local/bin` as well as PATH, because the user unit's PATH is only
+`/usr/local/bin:/usr/bin`. `announce(Kind, Text)`
 is called by reminder_server (`reminder`), sensor alerts (`alert`) and track_away
 (`presence`); it speaks only if Kind is in `announce` (default reminder, alert), outside
 `quiet_hours` (22-7), and not over another app unless `interrupt`. It never fails the
