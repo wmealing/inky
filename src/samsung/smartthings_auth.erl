@@ -31,7 +31,6 @@
 %% load-balancer quirk); the CLI and the authorize flow use the regional
 %% host, and the token exchange / refresh work there too.
 -define(TOKEN_URL, "https://oauthin-regional.api.smartthings.com/oauth/token").
--define(HTTP_OPTS, [{connect_timeout, 5000}, {recv_timeout, 8000}, {pool, false}, with_body]).
 %% Refresh this many seconds before the access token actually expires, so a
 %% call never races the expiry.
 -define(SKEW, 120).
@@ -143,8 +142,8 @@ refresh(#st{client_id = Id, client_secret = Secret, refresh = RT} = St) ->
     Headers = [{<<"Authorization">>, basic_auth(Id, Secret)},
                {<<"Content-Type">>, <<"application/x-www-form-urlencoded">>},
                {<<"Accept">>, <<"application/json">>}],
-    case hackney:request(post, <<?TOKEN_URL>>, Headers, Body, ?HTTP_OPTS) of
-        {ok, 200, _, Resp} ->
+    case inky_http:request(post, <<?TOKEN_URL>>, Headers, Body, #{}) of
+        {ok, 200, Resp} ->
             case parse_token_response(Resp) of
                 {ok, #{access_token := A, refresh_token := NewRT, expires_in := In}} ->
                     Exp = erlang:system_time(second) + In - ?SKEW,
@@ -154,14 +153,14 @@ refresh(#st{client_id = Id, client_secret = Secret, refresh = RT} = St) ->
                 {error, _} = Err ->
                     {Err, St}
             end;
-        {ok, Status, _, Resp} when Status =:= 400; Status =:= 401 ->
+        {ok, Status, Resp} when Status =:= 400; Status =:= 401 ->
             %% The refresh token itself is dead (rotated away, revoked, or the
             %% client secret is wrong). No point retrying with it.
-            {{error, {refresh_rejected, truncate(Resp)}}, St};
-        {ok, Status, _, Resp} ->
-            {{error, {http, Status, truncate(Resp)}}, St};
-        {error, Reason} ->
-            {{error, Reason}, St}
+            {{error, {refresh_rejected, inky_http:truncate(Resp)}}, St};
+        {ok, Status, Resp} ->
+            {{error, {http, Status, inky_http:truncate(Resp)}}, St};
+        {error, _} = E ->
+            {E, St}
     end.
 
 %% {"access_token":..,"refresh_token":..,"expires_in":86400,"token_type":..}
@@ -171,9 +170,9 @@ parse_token_response(Resp) ->
             {ok, #{access_token => A, refresh_token => RT,
                    expires_in => expires_in(In)}};
         _ ->
-            {error, {bad_token_response, truncate(Resp)}}
+            {error, {bad_token_response, inky_http:truncate(Resp)}}
     catch _:_ ->
-            {error, {bad_token_response, truncate(Resp)}}
+            {error, {bad_token_response, inky_http:truncate(Resp)}}
     end.
 
 expires_in(In) when is_integer(In) -> In;
@@ -216,6 +215,3 @@ bin("") -> undefined;
 bin(<<>>) -> undefined;
 bin(L) when is_list(L) -> list_to_binary(L);
 bin(B) when is_binary(B) -> B.
-
-truncate(B) when is_binary(B), byte_size(B) > 200 -> binary:part(B, 0, 200);
-truncate(B) -> B.

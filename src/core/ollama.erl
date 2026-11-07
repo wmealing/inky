@@ -30,16 +30,12 @@ json(Messages, Schema, Opts) ->
                 <<"format">> => Schema,
                 <<"options">> => #{<<"temperature">> => 0},
                 <<"messages">> => Messages},
-    Http = [with_body, {pool, false}, {connect_timeout, 5000},
-            {recv_timeout, maps:get(timeout, Opts, ?DEFAULT_TIMEOUT)}],
-    try hackney:request(post, bin(maps:get(url, Opts, url())),
-                        [{<<"content-type">>, <<"application/json">>}],
-                        json:encode(Payload), Http) of
-        {ok, 200, _, Body} -> content(Body);
-        {ok, Status, _, Body} -> {error, {http, Status, truncate(Body)}};
-        {error, Reason} -> {error, Reason}
-    catch
-        Class:Reason -> {error, {Class, Reason}}
+    case inky_http:request(post, maps:get(url, Opts, url()),
+                           [{<<"content-type">>, <<"application/json">>}], json:encode(Payload),
+                           #{recv_ms => maps:get(timeout, Opts, ?DEFAULT_TIMEOUT)}) of
+        {ok, 200, Body} -> content(Body);
+        {ok, Status, Body} -> {error, {http, Status, inky_http:truncate(Body)}};
+        {error, _} = E -> E
     end.
 
 %% Starts a streamed reply; the chunks arrive as hackney_response messages
@@ -63,16 +59,13 @@ content(Body) ->
     try json:decode(Body) of
         #{<<"message">> := #{<<"content">> := Content}} when is_binary(Content) ->
             try {ok, json:decode(Content)}
-            catch _:_ -> {error, {bad_content_json, truncate(Content)}}
+            catch _:_ -> {error, {bad_content_json, inky_http:truncate(Content)}}
             end;
         Other ->
             {error, {unexpected_response, Other}}
     catch
-        _:_ -> {error, {bad_envelope_json, truncate(Body)}}
+        _:_ -> {error, {bad_envelope_json, inky_http:truncate(Body)}}
     end.
-
-truncate(B) when byte_size(B) =< 200 -> B;
-truncate(B) -> <<(binary:part(B, 0, 200))/binary, "...">>.
 
 bin(B) when is_binary(B) -> B;
 bin(L) -> unicode:characters_to_binary(L).

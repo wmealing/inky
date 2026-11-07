@@ -29,7 +29,7 @@
 -export([parse_power/1, parse_volume/1, parse_playing/1, parse_inputs/1, parse_remote_keys/1,
          error_reason/1]).
 
--define(HTTP_OPTS, [with_body, {pool, false}, {connect_timeout, 3000}, {recv_timeout, 5000}]).
+-define(HTTP_OPTS, #{connect_ms => 3000, recv_ms => 5000}).
 
 -type error() :: {error, not_configured | needs_key | display_off | app_open | no_text_field
                          | {api, integer(), binary()} | term()}.
@@ -142,7 +142,7 @@ press(Code) ->
     end.
 
 ircc(Host, Code) ->
-    Url = iolist_to_binary(["http://", Host, "/sony/IRCC"]),
+    Url = ["http://", Host, "/sony/IRCC"],
     Body = iolist_to_binary(
              ["<?xml version=\"1.0\"?>"
               "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
@@ -152,13 +152,11 @@ ircc(Host, Code) ->
     Headers = [{<<"Content-Type">>, <<"text/xml; charset=UTF-8">>},
                {<<"SOAPACTION">>, <<"\"urn:schemas-sony-com:service:IRCC:1#X_SendIRCC\"">>}
                | [{<<"X-Auth-PSK">>, Key} || Key <- [psk()], Key =/= undefined]],
-    try hackney:request(post, Url, Headers, Body, ?HTTP_OPTS) of
-        {ok, 200, _, _} -> ok;
-        {ok, Status, _, _} when Status =:= 401; Status =:= 403 -> {error, needs_key};
-        {ok, Status, _, Resp} -> {error, {api, Status, soap_fault(Resp)}};
-        {error, Reason} -> {error, Reason}
-    catch
-        Class:Reason -> {error, {Class, Reason}}
+    case inky_http:request(post, Url, Headers, Body, ?HTTP_OPTS) of
+        {ok, 200, _} -> ok;
+        {ok, Status, _} when Status =:= 401; Status =:= 403 -> {error, needs_key};
+        {ok, Status, Resp} -> {error, {api, Status, soap_fault(Resp)}};
+        {error, _} = E -> E
     end.
 
 %% A refused press answers HTTP 500 with a SOAP fault; its description, if any.
@@ -214,16 +212,14 @@ find() ->
 %% Key: the PSK to send, or undefined. Only ever the configured TV's address
 %% gets it.
 call_at(Host, Service, Method, Params, Version, Key) ->
-    Url = iolist_to_binary(["http://", Host, "/sony/", Service]),
+    Url = ["http://", Host, "/sony/", Service],
     Body = json:encode(#{<<"method">> => Method, <<"id">> => 1,
                          <<"params">> => Params, <<"version">> => Version}),
     Headers = [{<<"Content-Type">>, <<"application/json">>}
                | [{<<"X-Auth-PSK">>, Key} || Key =/= undefined]],
-    try hackney:request(post, Url, Headers, Body, ?HTTP_OPTS) of
-        {ok, _Status, _, Resp} -> reply(Resp);
-        {error, Reason} -> {error, Reason}
-    catch
-        Class:Reason -> {error, {Class, Reason}}
+    case inky_http:request(post, Url, Headers, Body, ?HTTP_OPTS) of
+        {ok, _Status, Resp} -> reply(Resp);
+        {error, _} = E -> E
     end.
 
 %% The API answers HTTP 200 with either "result" or "error": [Code, Text]

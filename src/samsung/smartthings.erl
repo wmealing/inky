@@ -17,7 +17,6 @@
 %% {pool, false}: a fresh connection per call. These are infrequent (a
 %% poll a minute, the odd command), and hackney's default shared pool
 %% returns checkout_timeout here rather than dialing out.
--define(HTTP_OPTS, [{connect_timeout, 5000}, {recv_timeout, 8000}, {pool, false}, with_body]).
 
 -type device() :: #{id := binary(), label := binary(), kind := dryer | washer | other,
                     capabilities := [binary()]}.
@@ -69,18 +68,18 @@ request(Method, Path, Body, Retry) ->
         {error, _} = Err ->
             Err;
         {ok, Token} ->
-            Url = iolist_to_binary([?BASE, Path]),
+            Url = [?BASE, Path],
             Headers = [{<<"Authorization">>, <<"Bearer ", Token/binary>>},
                        {<<"Accept">>, <<"application/json">>},
                        {<<"Content-Type">>, <<"application/json">>}],
-            case hackney:request(Method, Url, Headers, Body, ?HTTP_OPTS) of
-                {ok, 200, _, Resp} -> {ok, json:decode(Resp)};
-                {ok, 401, _, _} when Retry ->
+            case inky_http:request(Method, Url, Headers, Body, #{}) of
+                {ok, 200, Resp} -> {ok, json:decode(Resp)};
+                {ok, 401, _} when Retry ->
                     smartthings_auth:invalidate(),
                     request(Method, Path, Body, false);
-                {ok, 401, _, _} -> {error, token_rejected};
-                {ok, Status, _, Resp} -> {error, {http, Status, api_message(Resp)}};
-                {error, Reason} -> {error, Reason}
+                {ok, 401, _} -> {error, token_rejected};
+                {ok, Status, Resp} -> {error, {http, Status, api_message(Resp)}};
+                {error, _} = E -> E
             end
     end.
 
@@ -90,12 +89,9 @@ api_message(Resp) ->
         #{<<"error">> := #{<<"message">> := M} = E} ->
             Details = [D || #{<<"message">> := D} <- maps:get(<<"details">>, E, [])],
             iolist_to_binary(lists:join(<<": ">>, [M | Details]));
-        _ -> truncate(Resp)
-    catch _:_ -> truncate(Resp)
+        _ -> inky_http:truncate(Resp)
+    catch _:_ -> inky_http:truncate(Resp)
     end.
-
-truncate(B) when byte_size(B) > 200 -> binary:part(B, 0, 200);
-truncate(B) -> B.
 
 %%--------------------------------------------------------------------
 %% JSON shapes

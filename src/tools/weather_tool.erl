@@ -20,7 +20,6 @@
 -define(FORECAST_URL, "https://api.open-meteo.com/v1/forecast").
 %% No pool: hackney 3 can hand back a pooled connection that has since
 %% died, and then exits (noproc) rather than returning an error.
--define(HTTP_OPTS, [with_body, {connect_timeout, 5000}, {recv_timeout, 8000}, {pool, false}]).
 -define(DAYS, 7).
 
 name() -> <<"get_weather">>.
@@ -179,14 +178,7 @@ forecast(#{lat := Lat, lon := Lon}) ->
 num(N) -> float_to_list(float(N), [{decimals, 4}, compact]).
 
 http_get(Url, Query) ->
-    Full = iolist_to_binary([Url, "?", uri_string:compose_query(Query)]),
-    try hackney:request(get, Full, [], <<>>, ?HTTP_OPTS) of
-        {ok, 200, _, Body} -> {ok, json:decode(Body)};
-        {ok, Status, _, _} -> {error, {http, Status}};
-        {error, Reason} -> {error, Reason}
-    catch
-        Class:Reason -> {error, {Class, Reason}}
-    end.
+    inky_http:get_json([Url, "?", uri_string:compose_query(Query)], #{}).
 
 today() ->
     {Date, _} = calendar:local_time(),

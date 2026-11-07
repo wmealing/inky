@@ -128,14 +128,8 @@ load(Host, Url, ContentType, Title) ->
 %% uptime, Wi-Fi network. No connection needed.
 -spec info(binary()) -> {ok, map()} | {error, term()}.
 info(Host) ->
-    Url = iolist_to_binary(["http://", Host, ":8008/setup/eureka_info?params=name,build_info,net,wifi"]),
-    try hackney:request(get, Url, [], <<>>, [with_body, {pool, false}, {connect_timeout, 3000},
-                                              {recv_timeout, 4000}]) of
-        {ok, 200, _, Body} -> {ok, json:decode(Body)};
-        {ok, Status, _, _} -> {error, {http, Status}};
-        {error, R} -> {error, R}
-    catch C:R -> {error, {C, R}}
-    end.
+    inky_http:get_json(["http://", Host, ":8008/setup/eureka_info?params=name,build_info,net,wifi"],
+                       #{connect_ms => 3000, recv_ms => 4000}).
 
 %% Cast devices on the network, for setting one up: [#{mac, ip, name}].
 -spec find() -> [map()].
