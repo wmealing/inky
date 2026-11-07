@@ -207,14 +207,17 @@ first_answer([{Name, Handler} | Rest], Text, Ctx) ->
     end.
 
 command(Text, _Ctx) ->
-    case {is_help_command(Text), is_version_command(Text), is_reload_command(Text),
-          is_clear_command(Text)} of
-        {true, _, _, _} -> {reply, help:text()};
-        {_, true, _, _} -> {reply, iolist_to_binary(["Version: ", inky_version:get()])};
-        {_, _, true, _} -> {reply, element(2, reload:run())};
-        {_, _, _, true} -> {reply, clear_text(ollama_worker:clear())};
-        _ -> pass
+    case [Answer || {Is, Answer} <- commands(), Is(Text)] of
+        [Answer | _] -> {reply, Answer()};
+        [] -> pass
     end.
+
+%% Each fixed command: how to recognise it, and its answer.
+commands() ->
+    [{fun is_help_command/1, fun help:text/0},
+     {fun is_version_command/1, fun() -> iolist_to_binary(["Version: ", inky_version:get()]) end},
+     {fun is_reload_command/1, fun() -> element(2, reload:run()) end},
+     {fun is_clear_command/1, fun() -> clear_text(ollama_worker:clear()) end}].
 
 run_command(Text, _Ctx) ->
     case execute_tool:chat(Text) of
