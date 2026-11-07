@@ -9,7 +9,6 @@
         hackney,
         gun,
         pe4kin,
-        erl_cbor,
         inets           %% speech serves its audio clips with httpd
     ]},
     {env, [{name, undefined}, {token, undefined}]},
