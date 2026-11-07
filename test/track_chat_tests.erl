@@ -3,6 +3,7 @@
 %% What counts as ownership talk, and what must be left for the model.
 
 -include_lib("eunit/include/eunit.hrl").
+-include("track.hrl").
 
 p(T) -> track_chat:parse(T).
 
@@ -80,3 +81,32 @@ rename_test_() ->
      %% Parses as a rename of "me"; act/2 then needs an exact device match
      %% (exact_device/1), so it reaches the model unless a device is called "me".
      ?_assertEqual({rename, <<"me">>, <<"later">>}, track_chat:parse(<<"call me later">>))].
+
+forget_test_() ->
+    E = fun(D) -> {forget, D, #{explicit => true, anyway => false}} end,
+    [?_assertEqual(E(<<"graviton">>), p(<<"forget device graviton">>)),
+     ?_assertEqual(E(<<"graviton">>), p(<<"Forget the device graviton.">>)),
+     ?_assertEqual(E(<<"graviton">>), p(<<"/forget graviton">>)),
+     ?_assertEqual(E(<<"graviton">>), p(<<"/devices forget graviton">>)),
+     ?_assertEqual(E(<<"c7:1e:5a:36:57:a4">>), p(<<"delete device c7:1e:5a:36:57:a4">>)),
+     ?_assertEqual(E(<<"Sony TV">>), p(<<"remove device Sony TV">>)),
+     ?_assertEqual(E(<<"192.168.1.57">>), p(<<"forget device 192.168.1.57">>)),
+     ?_assertEqual({forget, <<"graviton">>, #{explicit => true, anyway => true}},
+                   p(<<"forget device graviton anyway">>)),
+     %% Bare: only acts if a device has exactly that name.
+     ?_assertEqual({forget, <<"graviton">>, #{explicit => false, anyway => false}}, p(<<"forget graviton">>)),
+     ?_assertEqual({forget, <<"it">>, #{explicit => false, anyway => false}}, p(<<"forget it">>)),
+     %% An owner is still removed as an owner.
+     ?_assertEqual({remove_subject, <<"athene">>}, p(<<"remove owner athene">>))].
+
+forget_check_test_() ->
+    Disc = #track_device{id = {mac, <<"aa:bb:cc:dd:ee:ff">>}, origin = discovered},
+    Conf = #track_device{id = wade_phone, origin = config},
+    Home = #track_presence{macro = home, confidence = high},
+    Stale = #track_presence{macro = home, confidence = low},
+    [?_assertEqual(ok, track_chat:forget_check(Disc, undefined)),
+     ?_assertEqual(ok, track_chat:forget_check(Disc, Stale)),
+     ?_assertEqual(ok, track_chat:forget_check(Disc, #track_presence{macro = away})),
+     ?_assertEqual(online, track_chat:forget_check(Disc, Home)),
+     ?_assertEqual(configured, track_chat:forget_check(Conf, Home)),
+     ?_assertEqual(configured, track_chat:forget_check(Conf, undefined))].

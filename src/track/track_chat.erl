@@ -16,6 +16,11 @@
 %%   android is called Sony TV         "X is called/named Y"); it replaces the
 %%                                     automatic one from the hostname for good
 %%   remove owner athene           (only owners added over chat)
+%%   forget device graviton        removes a discovered device (also "forget X",
+%%   /forget X, /devices forget X)  "remove/delete device X"); refused for
+%%                                 config devices, and while it is online
+%%                                 (the next scan would find it again) unless
+%%                                 "... anyway"
 %%   /owners
 %%
 %% Pattern-matched rather than left to the model: these write state, and
@@ -31,6 +36,8 @@
 -include("track.hrl").
 
 -export([handle/2, parse/1]).
+%% Pure, for tests.
+-export([forget_check/2]).
 
 %% Words chat may give as a device's kind, and the atom each stands for.
 %% Fixed so chat never creates atoms.
@@ -69,6 +76,7 @@
                 | {device_kind, Device :: binary(), atom()}
                 | {unknown_kind, Device :: binary(), Word :: binary()}
                 | {rename, Device :: binary(), Name :: binary()}
+                | {forget, Device :: binary(), #{explicit := boolean(), anyway := boolean()}}
                 | owners
                 | none.
 -type track_subject_kind() :: person | pet | vehicle | place.
@@ -97,7 +105,7 @@ parse(Text) ->
     %% Questions before assignments: "who owns X" must not read as an
     %% owner called "who".
     %% Subject kinds ("is a person") before device kinds ("is a laptop").
-    first_match(T, [fun owners/1, fun who_owns/1, fun remove_subject/1, fun rename/1,
+    first_match(T, [fun owners/1, fun who_owns/1, fun remove_subject/1, fun forget/1, fun rename/1,
                     fun new_subject/1, fun is_mine/1, fun i_own/1, fun device_kind/1, fun i_am/1,
                     fun owned_by/1, fun belongs/1, fun owns/1]).
 
@@ -128,6 +136,28 @@ remove_subject(T) ->
     case re(T, "^(?:remove|forget|delete)\\s+owner\\s+(.+)$") of
         {match, [N]} -> {remove_subject, name(N)};
         nomatch -> none
+    end.
+
+%% "forget device X", "/forget X", "/devices forget X", "remove/delete device X"
+%% say a device is meant (explicit: an unknown name gets an answer); bare
+%% "forget X" / "remove X" act only on a device known by exactly that name,
+%% so "forget it" or "delete learning.md" pass on. A trailing "anyway"
+%% forgets one that is online.
+forget(T) ->
+    {T1, Anyway} = case re(T, "^(.+?)\\s+anyway$") of
+                       {match, [Rest]} -> {Rest, true};
+                       nomatch -> {T, false}
+                   end,
+    Explicit = ["^/forget(?:@\\S+)?\\s+(.+)$",
+                "^/devices(?:@\\S+)?\\s+(?:forget|remove|delete)\\s+(.+)$",
+                "^(?:forget|remove|delete)\\s+(?:the\\s+)?device\\s+(.+)$"],
+    case [D || P <- Explicit, {match, [D]} <- [re(T1, P)]] of
+        [D | _] -> {forget, name(D), #{explicit => true, anyway => Anyway}};
+        [] ->
+            case re(T1, "^(?:forget|remove|delete)\\s+(.+)$") of
+                {match, [D]} -> {forget, name(D), #{explicit => false, anyway => Anyway}};
+                nomatch -> none
+            end
     end.
 
 new_subject(T) ->
@@ -263,6 +293,29 @@ act({device_kind, DevName, Kind}, User) ->
         {ok, D} ->
             ok = track_store:set_kind(D#track_device.id, Kind, User),
             reply([dev_text(D), " is now marked as a ", atom_to_list(Kind), "."]);
+        not_found -> pass;
+        Other -> device_problem(Other, DevName)
+    end;
+act({forget, DevName, #{explicit := Explicit, anyway := Anyway}}, _User) ->
+    case known_device(DevName) of
+        {ok, #track_device{id = Id} = D} ->
+            case forget_check(D, track_store:presence(Id)) of
+                configured ->
+                    reply([dev_text(D), " comes from the config file, so it can only be removed there "
+                           "(then restart the bot)."]);
+                online when not Anyway ->
+                    reply([dev_text(D), " is online right now, so the next scan would add it straight "
+                           "back. Forget it once it's gone, or say \"forget ", DevName, " anyway\"."]);
+                _ ->
+                    ok = track_store:forget(Id),
+                    reply(["Forgot ", dev_text(D), ". Its history is kept",
+                           case Anyway of
+                               true -> "; if it's still around, it will be found again.";
+                               false -> "."
+                           end])
+            end;
+        not_found when Explicit ->
+            reply(["I don't know a device called \"", DevName, "\". /devices lists them."]);
         not_found -> pass;
         Other -> device_problem(Other, DevName)
     end;
@@ -405,6 +458,31 @@ exact_device(Name) ->
         Other ->
             Other
     end.
+
+%% A device by MAC, IP or exact name, never discovering one: for forgetting,
+%% where taking on a new device to remove it would be absurd.
+known_device(Name) ->
+    case mac(Name) of
+        {ok, Mac} ->
+            case {track_store:device_for({mac, Mac}), track_store:device_for({bt, Mac})} of
+                {{ok, Id}, _} -> {ok, track_store:device(Id)};
+                {error, {ok, Id}} -> {ok, track_store:device(Id)};
+                {error, error} -> not_found
+            end;
+        error ->
+            case inet:parse_ipv4strict_address(binary_to_list(Name)) of
+                {ok, _} -> by_ip(Name);
+                {error, _} ->
+                    W = string:lowercase(Name),
+                    one([D || D <- track_store:devices(), lists:member(W, device_names(D))])
+            end
+    end.
+
+%% Whether a device may be forgotten: configured | online | ok. Pure.
+-spec forget_check(#track_device{}, #track_presence{} | undefined) -> configured | online | ok.
+forget_check(#track_device{origin = Origin}, _P) when Origin =/= discovered -> configured;
+forget_check(_D, #track_presence{macro = home, confidence = high}) -> online;
+forget_check(_D, _P) -> ok.
 
 %% A MAC is looked up as a Wi-Fi then a Bluetooth address. One nobody knows
 %% yet is taken on as a device: a Bluetooth one if the last Bluetooth scan

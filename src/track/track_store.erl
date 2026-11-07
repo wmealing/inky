@@ -454,8 +454,8 @@ touch(#track_device{origin = discovered, id = Id, meta = Meta, name = Name} = D,
 touch(_, _) ->
     ok.
 
-%% Remove a discovered device (a guest's phone, a mistake). Its history
-%% stays. If the source still sees it, it will be discovered again -- turn
+%% Remove a discovered device (a guest's phone, a mistake), with its owner,
+%% name and current presence. Its history (stays) is kept. If the source still sees it, it will be discovered again -- turn
 %% discovery off for that source, or claim it in config, to stop that.
 forget(Id) ->
     F = fun() ->
@@ -463,6 +463,7 @@ forget(Id) ->
                     [#track_device{origin = discovered}] ->
                         mnesia:delete({track_device, Id}),
                         mnesia:delete({track_owner, Id}),
+                        mnesia:delete({track_presence, Id}),
                         [mnesia:delete({track_ident, K})
                          || #track_ident{key = K} <- mnesia:match_object(
                                                         #track_ident{key = '_', device = Id})],
@@ -471,10 +472,8 @@ forget(Id) ->
                     [] -> {error, not_found}
                 end
         end,
-    case mnesia:transaction(F) of
-        {atomic, R} -> R;
-        {aborted, R} -> {error, R}
-    end.
+    %% Synced like the other chat writes: "forget X" is one now.
+    durable(mnesia:transaction(F)).
 
 discovered_count() ->
     length([x || #track_device{origin = discovered} <- devices()]).
