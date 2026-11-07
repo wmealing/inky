@@ -38,7 +38,14 @@ puts both in `~/inky/todo/`, and both deploys link `~/bin/process-todo.sh` to it
 `~/conversations`, and writes `~/inky-work/todo-results/<timestamp>.md` (a proposed fix
 as a diff: `~/inky` is the rsync'd deploy copy, so edits there would be lost), or
 `todo-item-<timestamp>.md` when blocked; each run's output goes to `todo-log/`. An item
-leaves the queue only once its run succeeds; a failure stops the queue. Permissions are
+leaves the queue only once its run succeeds; a failure stops the queue. Over chat
+(`todo`, in `inky:routes/0`): "todo: <text>" / `/todo <text>` appends a `- [ ]` line,
+`/todo` / "todos" lists what's waiting (numbered), "todo 2" shows one, "todo edit 2 <text>" /
+"change todo 2 to <text>" rewrites one and "todo delete 2" / `/todo rm 2` drops it (refused
+while a run is going: the script drops the top line when done, so it would drop the wrong one), and "todo run" / `/todo run` has `todo_runner`
+(under `inky_sup`) start `~/bin/process-todo.sh` as a port, one run at a time, killed past
+`timeout_min` (120). When it exits, one message ("todo" in the conversation log) gives
+each item with its result's Status line, or "blocked" if it wrote `todo-item-<ts>.md`. Permissions are
 fixed flags (no approvals unattended): edits only in `~/inky-work`, the real
 `~/inky/config/sys.config`/`bot.config` refused, and no general shell file commands.
 

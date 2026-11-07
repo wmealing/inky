@@ -89,7 +89,10 @@ while [[ -s "$TODO_FILE" ]]; do
     prompt=${prompt//__TIMESTAMP__/"$TIMESTAMP"}
 
     echo "--- $TIMESTAMP: $item"
-    if (cd "$WORK_DIR" && claude -p "$prompt" "${FLAGS[@]}") > "$LOG_DIR/$TIMESTAMP.log" 2>&1; then
+    # stdin from /dev/null: the prompt is an argument, and `claude -p` with a
+    # stdin that isn't a terminal (todo_runner's port) waits 3s for piped
+    # input, then warns "no stdin data received".
+    if (cd "$WORK_DIR" && claude -p "$prompt" "${FLAGS[@]}" < /dev/null) > "$LOG_DIR/$TIMESTAMP.log" 2>&1; then
         drop_first
         echo "    done: $RESULTS_DIR/$TIMESTAMP.md (log $LOG_DIR/$TIMESTAMP.log)"
     else

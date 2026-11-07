@@ -37,6 +37,12 @@ command_lines() ->
      <<"/clear (or /new) -- forget our conversation and start fresh">>,
      <<"\"remind me to X at 7pm\" (or in 20 minutes, tomorrow, on friday at 9am), "
        "\"reminders\", \"cancel reminder 3\" -- reminders">>,
+     <<"/todo <what to do> (or \"todo: ...\") -- add to the todo list">>,
+     <<"/todo (or \"todos\") -- list what's waiting, numbered">>,
+     <<"/todo show 2 (or \"todo 2\") -- one todo in full">>,
+     <<"/todo edit 2 <text> (or \"change todo 2 to ...\") -- rewrite a todo">>,
+     <<"/todo delete 2 (or /todo rm 2) -- drop a todo">>,
+     <<"/todo run -- work through the list; I'll message you the results">>,
      <<"\"list all devices\" (or /devices) -- everything on the network, online or not">>,
      <<"/tv -- the Sony TV: status, setup, on/off, volume, inputs, apps">>,
      <<"/hub -- the Nest Hub: status, setup, say something, volume, play a link">>,

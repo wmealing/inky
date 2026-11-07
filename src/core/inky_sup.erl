@@ -32,6 +32,7 @@ init(top) ->
          worker(ollama_worker),      %% the conversation with the model
          worker(speech),             %% speaks on the Nest Hub (serves clips over HTTP)
          worker(reminder_server),    %% "remind me to ...": stores and sends them
+         worker(todo_runner),        %% "todo run": works through ~/inky-work/todo.md
          %% Owns the SmartThings token (OAuth refresh + rotating-token
          %% persistence); idle when not configured, no I/O at init.
          worker(smartthings_auth),
