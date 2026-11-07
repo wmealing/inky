@@ -10,12 +10,12 @@ at(Date, {H, M}) ->
 %% Saturday 31 Oct 2026, 10:00 local.
 -define(SAT, {2026, 10, 31}).
 -define(SUN, {2026, 11, 1}).
-now() -> at(?SAT, {10, 0}).
+sat_10am() -> at(?SAT, {10, 0}).
 
-p(Text) -> reminder_time:parse(Text, now()).
+p(Text) -> reminder_time:parse(Text, sat_10am()).
 
 durations_test_() ->
-    N = now(),
+    N = sat_10am(),
     [?_assertEqual({ok, N + 20 * 60}, p(<<"in 20 minutes">>)),
      ?_assertEqual({ok, N + 20 * 60}, p(<<"in 20 mins">>)),
      ?_assertEqual({ok, N + 3600}, p(<<"in an hour">>)),
