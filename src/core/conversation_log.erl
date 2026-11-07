@@ -31,7 +31,7 @@
 %%
 %% Logging never fails the caller: a write error is printed and dropped.
 
--export([record/1]).
+-export([record/1, record/2, dir/0]).
 %% Pure, for tests.
 -export([render/1, file_name/2]).
 
@@ -50,15 +50,24 @@
 -export_type([entry/0]).
 
 -spec record(entry()) -> ok.
-record(Entry0) ->
+record(Entry) ->
+    record(Entry, dir()).
+
+%% Into Dir rather than the configured one (tests, and message_user's).
+-spec record(entry(), file:filename()) -> ok.
+record(Entry0, Dir) ->
     Entry = maps:merge(#{asked_at => erlang:system_time(millisecond)}, Entry0),
-    try write(Entry)
+    try write(Entry, Dir)
     catch C:R -> io:format("CONVERSATION_LOG: not saved: ~p:~p~n", [C, R])
     end,
     ok.
 
-write(#{asked_at := At} = Entry) ->
-    Dir = inky_files:expand(unicode:characters_to_list(inky_env:get([conversations, dir], ?DEFAULT_DIR))),
+%% The configured folder, "~" expanded.
+-spec dir() -> string().
+dir() ->
+    inky_files:expand(unicode:characters_to_list(inky_env:get([conversations, dir], ?DEFAULT_DIR))).
+
+write(#{asked_at := At} = Entry, Dir) ->
     Name = file_name(Dir, At),
     ok = filelib:ensure_dir(Name),
     Text = render(Entry),

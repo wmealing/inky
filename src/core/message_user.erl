@@ -9,11 +9,15 @@
 %% ("alert (appliances)", "presence", "lifecycle"), with the error if
 %% Telegram didn't take it.
 
--export([start_link/0, send/1, send/2, send_sync/2, send_sync/3]).
+-export([start_link/0, start_link/1, send/1, send/2, send_sync/2, send_sync/3]).
 -export([init/1, handle_call/3, handle_cast/2]).
 
 start_link() ->
-    gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
+    start_link(#{}).
+
+%% Opts: log_dir, to record into that folder instead of the configured one.
+start_link(Opts) ->
+    gen_server:start_link({local, ?MODULE}, ?MODULE, Opts, []).
 
 -spec send(unicode:chardata()) -> ok.
 send(Message) ->
@@ -36,23 +40,27 @@ send_sync(Message, From, Timeout) ->
     catch exit:Reason -> {error, Reason}
     end.
 
-init([]) ->
-    {ok, no_state}.
+init(Opts) ->
+    {ok, Opts}.
 
-handle_call({send, Message, From}, _From, State) ->
-    {reply, deliver(Message, From), State}.
+handle_call({send, Message, From}, _From, Opts) ->
+    {reply, deliver(Message, From, Opts), Opts}.
 
-handle_cast({send, Message, From}, State) ->
-    deliver(Message, From),
-    {noreply, State}.
+handle_cast({send, Message, From}, Opts) ->
+    deliver(Message, From, Opts),
+    {noreply, Opts}.
 
-deliver(Message, From) ->
+deliver(Message, From, Opts) ->
     Chat = inky_telegram:owner(),
     Result = inky_telegram:send(Chat, Message),
     Error = case Result of
                 ok -> #{};
                 {error, Reason} -> #{error => iolist_to_binary(io_lib:format("not sent: ~p", [Reason]))}
             end,
-    conversation_log:record(Error#{answer => unicode:characters_to_binary(Message),
-                                   by => unicode:characters_to_binary(From), chat => Chat}),
+    Entry = Error#{answer => unicode:characters_to_binary(Message),
+                   by => unicode:characters_to_binary(From), chat => Chat},
+    case Opts of
+        #{log_dir := Dir} -> conversation_log:record(Entry, Dir);
+        _ -> conversation_log:record(Entry)
+    end,
     Result.

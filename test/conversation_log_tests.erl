@@ -32,36 +32,29 @@ render_minimal_test() ->
 %% A real write into a temporary folder, twice in the same millisecond.
 record_test() ->
     Dir = string:trim(os:cmd("mktemp -d")),
-    application:set_env(inky, conversations, [{dir, Dir}]),
     try
         E = #{question => <<"hi">>, answer => <<"Hello!">>, by => <<"model (x)">>, asked_at => ?AT},
-        ok = conversation_log:record(E),
-        ok = conversation_log:record(E),
+        ok = conversation_log:record(E, Dir),
+        ok = conversation_log:record(E, Dir),
         [Day] = filelib:wildcard(filename:join(Dir, "*")),
         ?assertEqual(2, length(filelib:wildcard(filename:join(Day, "*.md")))),
         %% An unwritable folder costs the entry, never the caller.
-        application:set_env(inky, conversations, [{dir, "/proc/nope"}]),
-        ?assertEqual(ok, conversation_log:record(E))
+        ?assertEqual(ok, conversation_log:record(E, "/proc/nope"))
     after
-        application:unset_env(inky, conversations),
         os:cmd("rm -rf " ++ Dir)
     end.
 
-%% The default and any "~/..." dir land in the home directory.
-home_dir_test() ->
-    Home = string:trim(os:cmd("mktemp -d")),
-    Old = os:getenv("HOME"),
-    os:putenv("HOME", Home),
-    application:set_env(inky, conversations, [{dir, "~/convos"}]),
-    try
-        ok = conversation_log:record(#{question => <<"hi">>, answer => <<"Hello!">>,
-                                       by => <<"command">>, asked_at => ?AT}),
-        ?assertMatch([_], filelib:wildcard(filename:join([Home, "convos", "*", "*.md"])))
-    after
-        application:unset_env(inky, conversations),
-        os:putenv("HOME", Old),
-        os:cmd("rm -rf " ++ Home)
-    end.
+%% The configured dir, "~" expanded (inky_files_tests covers expand/2 itself).
+dir_test_() ->
+    {setup, local,
+     fun() -> ok end,
+     fun(_) -> inky_env:unset_local() end,
+     fun(_) ->
+         Default = conversation_log:dir(),
+         inky_env:set_local(#{conversations => [{dir, "~/convos"}]}),
+         [?_assertEqual(inky_files:expand("~/conversations"), Default),
+          ?_assertEqual(inky_files:expand("~/convos"), conversation_log:dir())]
+     end}.
 
 %% A message the bot started: no question, "started by", under "## Message".
 render_unprompted_test() ->
@@ -75,8 +68,7 @@ render_unprompted_test() ->
 %% running, so the entry also carries why it wasn't sent.
 message_user_logged_test() ->
     Dir = string:trim(os:cmd("mktemp -d")),
-    application:set_env(inky, conversations, [{dir, Dir}]),
-    {ok, Pid} = message_user:start_link(),
+    {ok, Pid} = message_user:start_link(#{log_dir => Dir}),
     unlink(Pid),
     try
         {error, _} = message_user:send_sync(<<"Dryer has finished.">>, ["alert (", <<"appliances">>, ")"], 20000),
@@ -87,6 +79,5 @@ message_user_logged_test() ->
         ?assertMatch({match, _}, re:run(Text, "## Message\\n\\nDryer has finished.\\n$"))
     after
         gen_server:stop(Pid),
-        application:unset_env(inky, conversations),
         os:cmd("rm -rf " ++ Dir)
     end.

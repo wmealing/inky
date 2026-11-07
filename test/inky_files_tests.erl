@@ -14,15 +14,15 @@ setup() ->
     ok = file:write_file(filename:join(Work, "notes.md"), <<"saved">>),
     ok = file:write_file(filename:join(Src, "config/sys.config"), <<"secret">>),
     ok = file:make_symlink("/etc", filename:join(Work, "escape")),
-    application:set_env(inky, files, [{read, [Src, Work]}, {write, [Work]}, {execute, [Work]}]),
+    inky_env:set_local(#{files => [{read, [Src, Work]}, {write, [Work]}, {execute, [Work]}]}),
     {Base, Work, Src}.
 
 cleanup({Base, _, _}) ->
-    application:unset_env(inky, files),
+    inky_env:unset_local(),
     os:cmd("rm -rf " ++ filename:dirname(Base)).
 
 files_test_() ->
-    {setup, fun setup/0, fun cleanup/1,
+    {setup, local, fun setup/0, fun cleanup/1,
      fun({_Base, Work, Src}) ->
              %% macOS: /var/folders is a symlink to /private/var/folders, so
              %% compare against what the checker resolves the roots to.
@@ -56,3 +56,10 @@ secret_test() ->
     ?assert(inky_files:secret("/home/bot/inky-release/releases/0.1.0/vm.args")),
     ?assertNot(inky_files:secret("/home/bot/inky/config/sys.config.example")),
     ?assertNot(inky_files:secret("/home/bot/inky/src/track.erl")).
+
+%% "~" against a given home, so nothing has to change HOME.
+expand_test_() ->
+    [?_assertEqual("/h", inky_files:expand("~", "/h")),
+     ?_assertEqual("/h/convos", inky_files:expand("~/convos", "/h")),
+     ?_assertEqual("/abs", inky_files:expand("/abs", "/h")),
+     ?_assertEqual("~other", inky_files:expand("~other", "/h"))].

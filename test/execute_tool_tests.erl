@@ -13,15 +13,15 @@ setup() ->
     ok = file:write_file(Script, <<"#!/bin/sh\necho mine\n">>),
     ok = file:change_mode(Script, 8#755),
     ok = file:write_file(filename:join(Work, "plain.sh"), <<"echo hi\n">>),
-    application:set_env(inky, files, [{execute, [Work]}]),
+    inky_env:set_local(#{files => [{execute, [Work]}]}),
     Base.
 
 cleanup(Base) ->
-    application:unset_env(inky, files),
+    inky_env:unset_local(),
     os:cmd("rm -rf " ++ Base).
 
 locate_test_() ->
-    {setup, fun setup/0, fun cleanup/1,
+    {setup, local, fun setup/0, fun cleanup/1,
      fun(_) ->
              Uptime = os:find_executable("uptime"),
              [%% A bare name on PATH, with the rest of `path' as arguments.
@@ -83,7 +83,7 @@ classify_test_() ->
      ?_assertEqual(confirm, execute_tool:classify(<<"date\nuptime">>))].
 
 run_script_test_() ->
-    {setup, fun setup/0, fun cleanup/1,
+    {setup, local, fun setup/0, fun cleanup/1,
      fun(_) ->
              [?_assertMatch(<<"Exit status: 0", _/binary>>, execute_tool:run_script(<<"uptime">>)),
               ?_assertEqual(<<"Exit status: 0\n2\n">>, execute_tool:run_script(<<"echo a b | wc -w | tr -d ' '">>)),

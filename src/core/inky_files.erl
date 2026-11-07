@@ -22,7 +22,7 @@
 %% .erlang.cookie) and anything under .ssh. The model's output ends up in
 %% the chat history, and a write to vm.args could lock us out.
 
--export([resolve/2, roots/1, relative/2, expand/1]).
+-export([resolve/2, roots/1, relative/2, expand/1, expand/2]).
 -export([normalize/1, secret/1]).          %% for tests
 
 -define(DEFAULTS, [{read, ["~/inky", "~/inky-work"]},
@@ -59,8 +59,8 @@ resolve(Path0, Kind) ->
     end.
 
 roots(Kind) ->
-    Cfg = case application:get_env(inky, files) of
-              {ok, L} when is_list(L) -> L;
+    Cfg = case inky_env:get([files], []) of
+              L when is_list(L) -> L;
               _ -> []
           end,
     Dirs = proplists:get_value(Kind, Cfg, proplists:get_value(Kind, ?DEFAULTS)),
@@ -82,9 +82,12 @@ relative(Full, Kind) ->
 
 %% "~" and "~/..." to the bot user's home; anything else as it is.
 -spec expand(string()) -> string().
-expand("~") -> home();
-expand("~/" ++ Rest) -> filename:join(home(), Rest);
-expand(P) -> P.
+expand(P) -> expand(P, home()).
+
+-spec expand(string(), string()) -> string().
+expand("~", Home) -> Home;
+expand("~/" ++ Rest, Home) -> filename:join(Home, Rest);
+expand(P, _Home) -> P.
 
 home() ->
     case os:getenv("HOME") of

@@ -11,17 +11,16 @@ setup() ->
     Work = filename:join(Base, "work"),
     ok = filelib:ensure_dir(filename:join(Work, "x")),
     ok = file:write_file(filename:join(Work, "old.txt"), <<"old\n">>),
-    application:set_env(inky, files, [{read, [Work]}, {write, [Work]}, {execute, [Work]}]),
-    application:set_env(inky, controller_log, filename:join(Base, "controllers.log")),
+    inky_env:set_local(#{files => [{read, [Work]}, {write, [Work]}, {execute, [Work]}],
+                         controller_log => filename:join(Base, "controllers.log")}),
     Base.
 
 cleanup(Base) ->
-    application:unset_env(inky, files),
-    application:unset_env(inky, controller_log),
+    inky_env:unset_local(),
     os:cmd("rm -rf " ++ Base).
 
 controllers_test_() ->
-    {setup, fun setup/0, fun cleanup/1,
+    {setup, local, fun setup/0, fun cleanup/1,
      fun(Base) ->
              Log = filename:join(Base, "controllers.log"),
              Work = filename:join(Base, "work"),

@@ -2,6 +2,8 @@
 
 %% Discovery goes by the beams in inky's ebin, so a module make hot added (not in
 %% inky.app) is found, and loaded again if it isn't loaded, as after a restart.
+%% The hot-added one goes into an ebin of its own here, not inky's, which tests
+%% running alongside list.
 
 -include_lib("eunit/include/eunit.hrl").
 
@@ -22,17 +24,16 @@ hot_added_module_is_found_and_reloaded_test_() ->
      end,
      fun(Src) ->
          code:purge(plugins_probe), code:delete(plugins_probe), code:purge(plugins_probe),
-         file:delete(filename:join([code:lib_dir(inky), "ebin", "plugins_probe.beam"])),
          file:del_dir_r(filename:dirname(Src))
      end,
      fun(Src) ->
-         %% No outdir: a new module goes into inky's ebin, as on the NUC.
-         {ok, [{plugins_probe, new, _}]} = reload:compile([Src], #{}),
-         Found = inky_plugins:implementing(plugins_probe_kind),
+         Ebin = filename:dirname(Src),
+         {ok, [{plugins_probe, new, _}]} = reload:compile([Src], #{outdir => Ebin}),
+         Found = inky_plugins:implementing(plugins_probe_kind, Ebin),
          %% Unloaded, as after a restart: discovery loads it again.
          code:purge(plugins_probe), code:delete(plugins_probe), code:purge(plugins_probe),
          Unloaded = erlang:module_loaded(plugins_probe),
-         Again = inky_plugins:implementing(plugins_probe_kind),
+         Again = inky_plugins:implementing(plugins_probe_kind, Ebin),
          [?_assertEqual([plugins_probe], Found),
           ?_assertNot(Unloaded),
           ?_assertEqual([plugins_probe], Again),

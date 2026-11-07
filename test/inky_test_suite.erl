@@ -12,15 +12,12 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
-%% Changing app env or a registered name that only its own module uses is fine in
-%% parallel (reminder_tests, validate_tests, reload_tests, ollama_worker_tests).
--define(SERIAL, [conversation_log_tests,   %% HOME (filename:basedir and more read it), message_user
-                 execute_tool_tests,       %% the `files' env, which every file tool reads
-                 inky_controllers_tests,   %% `files', `controller_log'
-                 inky_files_tests,         %% `files'
-                 inky_env_tests,           %% `track' and other shared keys
-                 inky_plugins_tests,       %% writes a beam into inky's ebin, which discovery lists
-                 samsung_tests]).          %% `smartthings', also smartthings_auth_tests'
+%% Empty: every module is parallel-safe today. Rather than add one, give the test
+%% its settings without changing what others see: inky_env:set_local/1 with
+%% {setup, local, ...}, or pass the value in (conversation_log:record/2,
+%% message_user:start_link/1, inky_plugins:modules/1). Changing app env or a
+%% registered name that only its own module uses is fine too.
+-define(SERIAL, []).
 
 all_test_() ->
     Mods = test_modules(),

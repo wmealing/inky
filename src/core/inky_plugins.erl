@@ -12,11 +12,17 @@
 %% aren't loaded yet; inky_app:start/2 calls it first, so a hot-added module is
 %% back after a restart too.
 
--export([implementing/1, modules/0]).
+-export([implementing/1, implementing/2, modules/0, modules/1]).
+
+%% The /2 and /1 forms take the ebin to look in, for tests.
 
 -spec implementing(atom()) -> [module()].
 implementing(Behaviour) ->
     [M || M <- modules(), declares(M, Behaviour)].
+
+-spec implementing(atom(), file:filename()) -> [module()].
+implementing(Behaviour, Ebin) ->
+    [M || M <- modules(Ebin), declares(M, Behaviour)].
 
 -spec modules() -> [module()].
 modules() ->
@@ -27,11 +33,14 @@ modules() ->
                 undefined -> []
             end;
         Dir ->
-            Ebin = filename:join(Dir, "ebin"),
-            [M || F <- lists:sort(filelib:wildcard("*.beam", Ebin)),
-                  M <- [list_to_atom(filename:rootname(F))],
-                  ensure_loaded(M, filename:join(Ebin, filename:rootname(F)))]
+            modules(filename:join(Dir, "ebin"))
     end.
+
+-spec modules(file:filename()) -> [module()].
+modules(Ebin) ->
+    [M || F <- lists:sort(filelib:wildcard("*.beam", Ebin)),
+          M <- [list_to_atom(filename:rootname(F))],
+          ensure_loaded(M, filename:join(Ebin, filename:rootname(F)))].
 
 ensure_loaded(Module, Path) ->
     erlang:module_loaded(Module) orelse

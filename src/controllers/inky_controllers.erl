@@ -91,7 +91,7 @@ describe({Mod, Action, Args}) ->
 %% `controller_log' app env overrides the path). A failure to log never
 %% stops the action, which has already happened.
 audit(Desc, Result) ->
-    Path = application:get_env(inky, controller_log, "data/controllers.log"),
+    Path = inky_env:get([controller_log], "data/controllers.log"),
     Line = audit_line(calendar:system_time_to_rfc3339(erlang:system_time(second)), Desc, Result),
     case filelib:ensure_dir(Path) of
         ok -> _ = file:write_file(Path, Line, [append]);

@@ -18,11 +18,15 @@ rebar3 shell            # run the app (loads config/sys.config, starts gun/pe4ki
 rebar3 eunit            # tests (test/: tracking inference, validation, ARP parsing)
 ```
 
-`rebar3 eunit` runs `test/inky_test_suite.erl` (`eunit_tests` in `rebar.config`): the
-test modules in parallel, each module's own tests in order. A module that changes
-state other modules see (app env keys others read, `HOME`, shared registered names,
-beams in inky's ebin) goes in its `?SERIAL` list, which runs afterwards, one at a time.
-`rebar3 eunit --module=M` runs just M.
+`rebar3 eunit` runs `test/inky_test_suite.erl` (`eunit_tests` in `rebar.config`): every
+test module in parallel, each module's own tests in order. So a test must not change
+what tests running alongside see: no `application:set_env` on a key another module
+reads, no `os:putenv`, no shared registered names, nothing written into inky's ebin.
+Give it its settings with `inky_env:set_local/1` in a `{setup, local, ...}` fixture
+(the tests run in the setup's process, and only that process sees them), or pass the
+value in (`conversation_log:record/2`, `message_user:start_link(#{log_dir => D})`,
+`inky_plugins:modules/1`, `inky_files:expand/2`). The suite's `?SERIAL` list (empty)
+is the last resort. `rebar3 eunit --module=M` runs just M.
 
 There is no linter or CI configured yet.
 
@@ -216,6 +220,9 @@ kept as it was.
   via `message_user:send/1` (async, ordered).
 - `inky_env:get([section, key, ...], Default)`: settings through nested
   proplists/maps, read fresh each call; `undefined` counts as unset.
+  `inky_env:set_local(#{Key => Value})` lays settings over it for the calling
+  process only (tests). Read settings through `inky_env`, not
+  `application:get_env`, so tests can do that.
 - `inky_task:run(Fun, TimeoutMs)`: run in a monitored process, `{ok, V}` or
   `{error, timeout | {crashed, _}}`, nothing left in the mailbox.
 - `ollama`: `json(Messages, Schema, Opts)` for structured replies, `stream/2` for
