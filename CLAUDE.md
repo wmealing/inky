@@ -18,6 +18,12 @@ rebar3 shell            # run the app (loads config/sys.config, starts gun/pe4ki
 rebar3 eunit            # tests (test/: tracking inference, validation, ARP parsing)
 ```
 
+`rebar3 eunit` runs `test/inky_test_suite.erl` (`eunit_tests` in `rebar.config`): the
+test modules in parallel, each module's own tests in order. A module that changes
+state other modules see (app env keys others read, `HOME`, shared registered names,
+beams in inky's ebin) goes in its `?SERIAL` list, which runs afterwards, one at a time.
+`rebar3 eunit --module=M` runs just M.
+
 There is no linter or CI configured yet.
 
 **Claude may run `make deploy` and `make deploy-full`.** The user allowed this on
