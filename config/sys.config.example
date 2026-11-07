@@ -213,6 +213,12 @@
 	   %% defaults, re-read every tick.
 	   {away, [{after_s, 300}, {probe_s, 60}, {kinds, [phone]}]},
 
+	   %% "New device on the network" (track_new), the first time the tracker
+	   %% sees a device. Discoveries from these sources are gathered for
+	   %% after_s, then told in one message. These are the defaults;
+	   %% {new_devices, false} says nothing.
+	   {new_devices, [{sources, [lan]}, {after_s, 20}]},
+
 	   %% History is kept forever. raw_log_mb caps the raw observation log
 	   %% (data/track_raw.LOG, a disk_log wrap log of 10 files).
 	   {retention, [{raw_log_mb, 100}, {stay_size_alert_mb, 1536}]}

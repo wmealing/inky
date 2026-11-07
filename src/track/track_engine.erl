@@ -15,7 +15,8 @@
 %%      {device, slot} in ETS;
 %%   3. re-runs track_infer for that device and, on a macro/room change,
 %%      closes and opens a stay (track_store:transition/3) and publishes a pg
-%%      event to group track_events in scope `track'.
+%%      event to group track_events in scope `track'. A device created in
+%%      step 2 is published there too, as {discovered, Source} (track_new).
 %%
 %% A timer re-infers every device every ?TICK_MS, because some changes are
 %% caused by nothing arriving: a BLE report going stale, away_grace expiring.
@@ -158,6 +159,7 @@ resolve(Ident, Kind, Hint, S) ->
                     case track_store:discover(Ident, Hint, Max) of
                         {ok, Dev} ->
                             io:format("TRACK: discovered ~s ~p~n", [track:label(Dev), Hint]),
+                            publish_discovered(Dev, Kind),
                             {ok, Dev, S#state{discovered = S#state.discovered + 1}};
                         {error, limit} ->
                             S#state.limit_hits =:= 0 andalso
@@ -231,6 +233,13 @@ publish(Prev, #track_presence{device = Dev, macro = M, room = R}) ->
     Members = try pg:get_members(track, track_events) catch _:_ -> [] end,
     io:format("TRACK: ~p ~p~n", [Dev, Events]),
     [Pid ! {track, {device, Dev}, E} || Pid <- Members, E <- Events],
+    ok.
+
+%% A device created just now for an identifier nobody knew (track_new tells
+%% the user). Kind is the source that saw it.
+publish_discovered(Dev, Kind) ->
+    Members = try pg:get_members(track, track_events) catch _:_ -> [] end,
+    [Pid ! {track, {device, Dev}, {discovered, Kind}} || Pid <- Members],
     ok.
 
 %%--------------------------------------------------------------------

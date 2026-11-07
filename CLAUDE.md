@@ -520,7 +520,8 @@ sensor output reads consistently; sensors return raw numbers and leave spelling 
 **Device tracking** (`track_*`, design in `tracking-plan.md`): where each *device*
 (configured or discovered on the network) is (home/away/zone/unknown, plus room). Deliberately not where *people* are.
 That's a later layer. `track_sup` (own restart budget, `rest_for_one`) runs a `pg`
-scope `track`, then `track_store`, then `track_engine`, then `track_source_sup`.
+scope `track`, then `track_store`, then `track_engine`, `track_away`, `track_new`, then
+`track_source_sup`.
 - `track_store` starts **Mnesia itself**, in `data/mnesia/<node name>`, because a
   schema is tied to its node name. It creates the tables (`track.hrl` records = tables). It
   re-seeds subjects/devices/identifiers/places from the `track` app env on every boot,
@@ -585,6 +586,15 @@ keeping its stays). Device kinds come from a fixed word list in `track_chat`
   too, and says nothing if that fails as well (the NUC's own Wi-Fi drops, when every
   device vanishes at once). The decisions are the pure `step/4` and `probed/4`. Not
   persisted: phones unseen at start are `gone` and silent.
+- `track_new` (in `track_sup`, after `track_away`) says "New device on the network:
+  <name> (<ip>, <mac>)" the first time the tracker discovers a device, with the
+  `track_chat` replies that name, claim or forget it. `track_engine` publishes
+  `{discovered, Source}` to `track_events` when it creates a device; only `sources`
+  (default `[lan]`: Bluetooth hears the neighbours) are told, gathered for `after_s`
+  (20s, so the mDNS name can arrive and a fresh store is one message, not twenty).
+  Known devices are never new again; a forgotten one is when it reappears. Devices
+  named over chat bypass the engine and say nothing. Settings: `{new_devices, ...}`
+  in the `track` env, `false` to turn it off.
 - `device_tool` (`list_devices`) is the inventory: every known device, online or not,
   with owner, IP and last seen, as a monospace table (online first). Lines are kept
   within 50 characters, because Telegram Desktop wraps wider code blocks and the
