@@ -20,8 +20,38 @@ rebar3 eunit            # tests (test/: tracking inference, validation, ARP pars
 
 There is no linter or CI configured yet.
 
-**Never run `make deploy`, `make deploy-full` or any other deploy target: deploying is
-the user's job.** Commit when asked, then leave the deploy to them.
+**Claude may run `make deploy` and `make deploy-full`.** The user allowed this on
+7 Nov 2026. Both run the tests first and finish with `make status`; report what status
+says.
+
+### Working interactively on the running bot
+
+When iterating on code with the user, test changes on the NUC's running node by
+hot-loading them, not by deploying each change:
+
+1. Edit locally, then `make hot` (or `make hot FILES=src/x/y.erl`). Over Erlang
+   distribution, no ssh, it sends the sources that differ from the node's `~/inky`,
+   compiles and loads them there, and restarts only those modules' processes. A
+   compile error loads nothing; fix it and run again. `make hot RESTART=no` loads
+   without restarting, to keep a process's in-memory state (e.g. `ollama_worker`'s
+   conversation).
+2. Check the result in a remsh on the node: pipe expressions into
+   `scripts/inky-remote.sh shell` (the same remsh as `make remote-console`, reading
+   stdin; end of input ends only this side, the node keeps running). Never send
+   `q().`, `halt()` or `init:stop()`: they run on the node and stop the bot. E.g.
+   `printf 'inky_sensor_server:info(host_sensor).\n' | scripts/inky-remote.sh shell`.
+   Bindings carry over between lines. The journal is
+   `os:cmd("journalctl --user -u inky --since -5min")` from the same shell.
+3. `make hot` runs no tests. Run `rebar3 eunit` locally alongside it.
+4. Finish with `make deploy` once the change works, so the release on the NUC matches
+   the source (hot-loaded beams are replaced by the next deploy anyway).
+
+New modules are fine with `make hot`: a new sensor or track source is started under
+its supervisor, a new tool or controller is offered from the next message, and the
+module comes back after a restart. Use `make deploy` (or `make deploy-full`) directly
+instead for `sys.config`, `vm.args`, dependencies, the systemd unit, a deleted module
+(`make hot` leaves it loaded and running), or anything `make hot` reports it couldn't
+do. If `make remote-check` fails, say so and fall back to `make deploy`.
 
 Deploying to the NUC: `make deploy` from the Mac. See `Makefile.md`. The NUC's Wi-Fi
 is a flaky USB MT7601U dongle; `systemd/net-watchdog.sh` (a root system service,
@@ -62,6 +92,22 @@ _build/default/rel/inky/bin/inky stop
 rebar3 as prod release                      # self-contained release with bundled ERTS
 rebar3 as prod tar                          # ship as inky-<vsn>.tar.gz
 ```
+
+`config/vm.args` is the release's vm.args (`-sname inky`: the Mnesia directory is named
+after the node, so don't rename it). It pins the distribution port to 4370 so
+`scripts/inky-remote.sh` (`make remote-check`, `make remote-console`, `shell`) can connect from
+another machine without epmd. Both deploys install it with the NUC's random cookie
+put back.
+
+`make hot` (`scripts/inky-remote.sh hot`, `scripts/inky_remote_client.erl`) is the
+quick test loop on the NUC, entirely over distribution: `reload:hashes/1` says which
+sources differ from the node's `~/inky`, and `reload:hot/2` takes them as binaries,
+compiles them (with the NUC's asdf OTP compiler, found by the node, since the
+release has none), loads them, writes them into `~/inky` only once all compiled,
+then restarts only those modules' processes (`reload:restart/1`, through their
+supervisors so it isn't counted as crashes) and starts new sensors/track sources
+(`reload:start_new/1`). The cookie fetch on first use is the only ssh. Use it while
+testing; config or deps still need `make deploy`.
 
 `inky.app.src` must declare `gun` and `pe4kin` in `applications` (not just `hackney`) —
 without that, relx has no dependency info to order application startup and will start
@@ -172,7 +218,10 @@ kept as it was.
   `inky_tool:function(Name, Description, #{arg => {Type, Desc}}, Required)` for
   `schema/0`.
 - `inky_plugins:implementing(Behaviour)`: how tools, controllers, sensors and track
-  sources are discovered.
+  sources are discovered. It goes by the beams in inky's `ebin`, not `inky.app`'s
+  module list, and loads any not yet loaded (embedded mode loads nothing on demand),
+  so modules `make hot` added are found. `inky_app:start/2` calls
+  `inky_plugins:modules/0` first, so they also survive a restart.
 
 **Ollama tool-calling loop** (`ollama_worker:process_interaction/3`): posts the
 history plus the schemas of tools whose `matches/1` hits the message to `/api/chat`.

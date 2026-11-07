@@ -13,7 +13,7 @@
 -module(inky_sensor_sup).
 -behaviour(supervisor).
 
--export([start_link/0, sensors/0]).
+-export([start_link/0, sensors/0, add/1]).
 -export([init/1]).
 
 -define(SERVER, ?MODULE).
@@ -33,6 +33,14 @@ sensors() ->
 
 discover() ->
     inky_plugins:implementing(inky_sensor).
+
+%% Start a sensor that appeared after this supervisor did (hot-loaded by make
+%% hot), unless the `sensors` app env names the sensors and not this one.
+add(Mod) ->
+    case lists:member(Mod, sensors()) of
+        true -> supervisor:start_child(?SERVER, child_spec(Mod));
+        false -> {skipped, not_in_sensors_setting}
+    end.
 
 init([]) ->
     ChildSpecs = [child_spec(Mod) || Mod <- sensors()],

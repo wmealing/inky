@@ -6,6 +6,8 @@
 #   make version       which deploy the NUC is running
 #                      (both deploys also link ~/bin/process-todo.sh to todo/)
 #   make install-netwatch  install/update the Wi-Fi watchdog (root; asks for sudo)
+#   make remote-check | remote-console   reach the NUC's node over Erlang distribution
+#   make hot           hot-load changed source into the running node (test loop)
 #   make local-start | local-stop | local-restart | local-status | local-logs | local-console
 #                      run inky on THIS machine instead (see below)
 #
@@ -45,7 +47,7 @@ RSYNC_EXCLUDES = --exclude _build --exclude data --exclude conversations --exclu
                  --exclude .git --exclude '*.beam' --exclude erl_crash.dump
 
 .PHONY: deploy deploy-full stamp sync build status version logs restart stop start test \
-        install-netwatch netwatch-logs \
+        install-netwatch netwatch-logs remote-check remote-console hot \
         local-release local-start local-stop local-restart local-status local-logs local-console
 
 # Same checks as a local build, so a broken tree never reaches the NUC.
@@ -98,8 +100,19 @@ INSTALL_TODO = mkdir -p bin; \
   [ "$$(readlink bin/process-todo.sh)" = "$(TODO_LINK)" ] || { \
     ln -sfn "$(TODO_LINK)" bin/process-todo.sh; echo "linked ~/bin/process-todo.sh -> $(TODO_LINK)"; };
 
-# Only the inky application changes, so the runtime, vm.args (cookie),
-# sys.config and data/ are left alone. The boot files must come too: the
+# vm.args comes from config/vm.args (the fixed distribution port that
+# scripts/inky-remote.sh connects to) with the installed cookie put back:
+# READ_COOKIE takes the existing random one, or makes one on first install
+# (or if it's still the default "inky", which anyone on the LAN could guess),
+# and INSTALL_VMARGS writes the built vm.args with it.
+VMARGS         = $(REL_DIR)/releases/$(VSN)/vm.args
+READ_COOKIE    = COOKIE=$$(grep -s "^-setcookie" $(VMARGS) | cut -d" " -f2 || true); \
+  if [ -z "$$COOKIE" ] || [ "$$COOKIE" = inky ]; then COOKIE=$$(head -c 24 /dev/urandom | base64 | tr -dc A-Za-z0-9); fi;
+INSTALL_VMARGS = cp $(SRC_DIR)/_build/prod/rel/inky/releases/$(VSN)/vm.args $(VMARGS); \
+  sed -i "s/^-setcookie .*/-setcookie $$COOKIE/" $(VMARGS); chmod 600 $(VMARGS);
+
+# Only the inky application and vm.args change, so the runtime, sys.config
+# and data/ are left alone. The boot files must come too: the
 # release runs in embedded mode, which loads only the modules its boot
 # script lists, so without them a NEW module is silently never loaded.
 deploy: test build
@@ -108,26 +121,25 @@ deploy: test build
 	  rsync -a --delete $(SRC_DIR)/_build/prod/rel/inky/lib/inky-$(VSN)/ $(REL_DIR)/lib/inky-$(VSN)/; \
 	  rsync -a --exclude vm.args --exclude sys.config \
 	    $(SRC_DIR)/_build/prod/rel/inky/releases/$(VSN)/ $(REL_DIR)/releases/$(VSN)/; \
+	  $(READ_COOKIE) \
+	  $(INSTALL_VMARGS) \
 	  $(INSTALL_UNIT) \
 	  $(INSTALL_TODO) \
 	  systemctl --user restart inky'
 	@$(MAKE) --no-print-directory status
 
 # The whole release, including ERTS: stop first, because a running beam.smp
-# can't be overwritten ("Text file busy"). Keeps the existing cookie, or
-# makes a random one on first install, so distribution isn't open to the LAN
-# on the default "inky".
+# can't be overwritten ("Text file busy"). The cookie is read before the
+# copy overwrites vm.args.
 deploy-full: test build
 	$(SSH) '$(REMOTE) set -e; \
-	  VMARGS=$(REL_DIR)/releases/$(VSN)/vm.args; \
-	  COOKIE=$$(grep -s "^-setcookie" $$VMARGS | cut -d" " -f2 || true); \
-	  if [ -z "$$COOKIE" ] || [ "$$COOKIE" = inky ]; then COOKIE=$$(head -c 24 /dev/urandom | base64 | tr -dc A-Za-z0-9); fi; \
+	  $(READ_COOKIE) \
 	  systemctl --user stop inky || true; \
 	  pkill -9 -x epmd 2>/dev/null || true; \
 	  mkdir -p $(REL_DIR); \
 	  cp -a $(SRC_DIR)/_build/prod/rel/inky/. $(REL_DIR)/; \
-	  sed -i "s/^-setcookie .*/-setcookie $$COOKIE/" $$VMARGS; \
-	  chmod 600 $$VMARGS $(REL_DIR)/releases/$(VSN)/sys.config; \
+	  $(INSTALL_VMARGS) \
+	  chmod 600 $(REL_DIR)/releases/$(VSN)/sys.config; \
 	  $(INSTALL_UNIT) \
 	  $(INSTALL_TODO) \
 	  systemctl --user start inky'
@@ -172,6 +184,32 @@ endif
 
 netwatch-logs:
 	$(SSH) 'journalctl -u net-watchdog -f'
+
+# --- Erlang distribution from this machine -----------------------------------
+#
+# scripts/inky-remote.sh connects straight to the node's fixed port (config/vm.args),
+# no epmd, mapping NUC_HOSTNAME to the NUC's address. The cookie is fetched over ssh
+# the first time and kept in ~/.config/inky/cookie.
+
+REMOTE_ENV = NUC=$(NUC) NODE_HOST=$(NUC_HOSTNAME) REL_DIR=$(REL_DIR) VSN=$(VSN)
+
+remote-check:
+	@$(REMOTE_ENV) scripts/inky-remote.sh check
+
+# Leave with Ctrl-G then q: q(). runs on the NUC and stops the bot.
+remote-console:
+	@$(REMOTE_ENV) scripts/inky-remote.sh console
+
+# The test loop, all over Erlang distribution (scripts/inky-remote.sh hot, no
+# ssh): send the sources that differ from the node's ~/inky, have the node
+# compile and hot-load them, then restart those modules' processes, and only
+# those, so they start on the new code. No tests, no service restart.
+# FILES=src/x/y.erl loads those whether changed or not; RESTART=no just loads.
+# New sensors and track sources are started too. Deleted modules, config and
+# deps still need a make deploy.
+RESTART ?= yes
+hot:
+	@$(REMOTE_ENV) SRC_DIR=$(SRC_DIR) HOT_RESTART=$(RESTART) scripts/inky-remote.sh hot $(FILES)
 
 # --- Running here instead of on the NUC -------------------------------------
 #

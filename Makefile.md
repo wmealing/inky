@@ -9,7 +9,8 @@ cd ~/Projects/erlang/inky
 make deploy
 ```
 
-SSH reuses one connection per run, so you are asked for `bot`'s password once.
+SSH logs in to `bot` with a key, so no password is asked for. Each run reuses one
+connection.
 
 ## Running it on the NUC itself
 
@@ -43,6 +44,9 @@ it is rsynced into `~/inky` as from the Mac.
 | `make logs` | Follows the bot's log (`journalctl -f`). Ctrl-C to stop. |
 | `make restart` / `make stop` / `make start` | `systemctl --user ... inky` on the NUC. |
 | `make test` | Just the local tests (`rebar3 eunit`). |
+| `make remote-check` | Connects to the NUC's node over Erlang distribution and checks it's running inky. |
+| `make remote-console` | An Erlang shell on the NUC's node, from the Mac. |
+| `make hot` | The test loop: syncs the source, has the running node compile and hot-load what changed, and restarts only those modules' processes. No tests, no service restart. `FILES=src/x/y.erl` loads those files; `RESTART=no` skips the restarts. |
 | `make sync` / `make build` | The first steps of a deploy on their own: copy the source / copy and build. Nothing is installed. |
 
 ## What `make deploy` does
@@ -63,7 +67,8 @@ it is rsynced into `~/inky` as from the Mac.
    - The boot files in `releases/0.1.0`. The release runs in embedded mode, which
      loads only the modules its boot script lists. Without fresh boot files, a
      *new* module would never load.
-   - `vm.args` (the Erlang cookie) and `sys.config` are left alone.
+   - `vm.args` from `config/vm.args`, with the installed random cookie put back
+     (one is made if there is none). `sys.config` is left alone.
    - **The systemd unit:** `systemd/inky.service` from the repo goes to
      `~/.config/systemd/user/`. If it changed, systemd is reloaded and the unit
      re-enabled. A warning is printed if linger is off for `bot`, since without
@@ -89,6 +94,79 @@ Same steps 1–4, then:
 - **The random cookie** in `releases/0.1.0/vm.args`. Erlang distribution is
   reachable from the LAN, so it must not be the guessable default. `bin/inky
   remote_console` and `bin/inky eval` read it from there, so they still work.
+
+## Connecting to the node from the Mac
+
+The node `inky@fedora` listens for Erlang distribution on a fixed port, 4370
+(`-kernel inet_dist_listen_min/max` in `config/vm.args`), inside the 1025-65535 the
+NUC's firewall zone allows. `scripts/inky-remote.sh` connects straight to that port,
+without epmd (whose 4369 the firewall blocks), as a hidden node. It maps `fedora` to
+the NUC's address with its own inetrc, so you don't need an `/etc/hosts` entry.
+
+| Command | What it does |
+|---|---|
+| `make remote-check` | Is the node reachable and running inky? |
+| `make remote-console` | A remote shell (remsh) on the node. |
+| `scripts/inky-remote.sh shell` | The same remsh, reading expressions from stdin. End of input ends only your side: `echo 'inky_version:get().' \| scripts/inky-remote.sh shell`. |
+| `make hot` | Hot-load source changes (below). |
+
+Once connected there's no need for ssh. The journal, for example, is
+`os:cmd("journalctl --user -u inky --since -5min")` in the shell.
+
+- **Cookie:** fetched over ssh from the installed `vm.args` the first time, then kept in
+  `~/.config/inky/cookie` (mode 600). Delete that file if the cookie ever changes.
+  `INKY_COOKIE=...` overrides it.
+- **Leaving the console:** Ctrl-G then `q`. `q().` runs on the NUC and stops the bot
+  (systemd doesn't restart it after a clean exit).
+- **When the check fails**, it says which step failed: the port (firewall, the bot is
+  down, or the new `vm.args` hasn't been deployed yet), the handshake (cookie or node
+  name, also logged in the NUC's journal), or inky itself.
+- **Security:** anyone on the LAN who has the cookie gets a full shell as `bot`. The
+  cookie is the only lock: distribution isn't encrypted.
+- `test/remote_dist_tests.erl` runs both ends on this machine with the same flags.
+
+### Hot-loading (`make hot`)
+
+Everything goes over the distribution connection, with no ssh or rsync
+(`scripts/inky_remote_client.erl`, run by `scripts/inky-remote.sh hot`):
+1. **What changed:** `reload:hashes/1` on the node gives the md5 of each source in its
+   copy, `~/inky`. The client sends every local `src/**/*.erl` and `include/**/*.hrl`
+   that differs, plus any `FILES=`, changed or not.
+2. **Compiling:** `reload:hot/2` stages them, compiles (every module if a `.hrl`
+   changed) and loads. The release has no compiler, so the node finds and borrows the
+   NUC's own OTP one (asdf); `reload` checks it has the release's ERTS. Everything is
+   compiled before anything is loaded, so one error loads nothing.
+3. **Saving the source:** only once everything compiled are the sources written into
+   `~/inky`. So a failed run changes nothing, and the next one sees the same
+   differences. The beams also go into `~/inky-release`, so a restart keeps them until
+   the next deploy replaces them.
+
+Then `reload:restart/1` restarts the processes of the reloaded modules, and only
+those, so each starts afresh on the new code, `init/1` included. Without that a
+gen_server already runs its new callbacks, but on the state its old `init/1` built. A
+process counts as the module's if it was started from it (gen_server, or supervisor:
+its whole subtree restarts), is registered under its name (a sensor's server), or is
+still running its old code. Supervised processes go through their supervisor
+(`terminate_child` then `restart_child`). That is a clean shutdown and doesn't count
+towards the restart intensity: `inky_sup` allows 3 in 5s, so killing a few at once
+would take the whole bot down. Unsupervised processes are killed. A restart loses
+that process's in-memory state, e.g. `ollama_worker`'s conversation.
+`make hot RESTART=no` only loads.
+
+**New modules** work too:
+- **Starting:** a new sensor or track source is started under its running supervisor
+  (`reload:start_new/1`, which respects the `sensors` setting and a source's
+  `enabled/0`). A new tool or controller is offered from the next message.
+- **Discovery:** `inky_plugins` finds modules by the beams in inky's `ebin` rather
+  than `inky.app`'s list, which the new module isn't in.
+- **After a restart:** the release runs in embedded mode, which loads only the boot
+  script's modules, so `inky_app:start/2` loads every beam in `ebin` first.
+
+It doesn't replace a deploy for:
+- **Deleted modules:** `make hot` reports them ("gone") but leaves them loaded, and a
+  deleted sensor keeps running. A deploy removes the beam.
+- **`sys.config`, dependencies, `vm.args`, the systemd unit.**
+- **The tests:** `make hot` doesn't run them. `make deploy` does.
 
 ## Settings
 

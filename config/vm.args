@@ -1,0 +1,17 @@
+## The node name. The Mnesia directory is data/mnesia/<node name> (track_store), so
+## renaming the node starts the tracker on an empty database. On the NUC this is
+## inky@fedora.
+-sname inky
+
+## Replaced with a random cookie on the NUC by both deploys (kept across deploys).
+-setcookie inky
+
+## A fixed distribution port, so another machine can connect without asking epmd:
+## epmd's 4369 is below the 1025-65535 the NUC's firewall zone allows, this port
+## is inside it. The node still registers with the local epmd, so bin/inky eval and
+## remote_console work as before. scripts/inky-remote.sh reads the port from here.
+-kernel inet_dist_listen_min 4370
+-kernel inet_dist_listen_max 4370
+
+## Multi-time warp with time correction, the preferred configuration.
++C multi_time_warp

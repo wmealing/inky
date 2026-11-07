@@ -7,7 +7,7 @@
 
 -behaviour(supervisor).
 
--export([start_link/0, sources/0, running/0]).
+-export([start_link/0, sources/0, running/0, add/1]).
 -export([init/1]).
 
 start_link() ->
@@ -35,6 +35,14 @@ child_spec(Mod) ->
 
 discover() ->
     inky_plugins:implementing(track_source).
+
+%% Start a source that appeared after this supervisor did (hot-loaded by make
+%% hot), if its enabled/0 says yes.
+add(Mod) ->
+    case safe_enabled(Mod) of
+        true -> supervisor:start_child(?MODULE, child_spec(Mod));
+        false -> {skipped, disabled}
+    end.
 
 safe_enabled(M) ->
     try M:enabled() =:= true
