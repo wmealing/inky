@@ -33,6 +33,15 @@
 	 %%         {devices, [#{name => "bedroom light", mac => "e4:ae:e4:52:4c:63",
 	 %%                      ip => "192.168.1.19", id => "bf0123456789abcdefghij",
 	 %%                      key => "0123456789abcdef", version => "3.5"}]}]},
+	 %% The car (car_sensor, /car): an ELM327 OBD-II Bluetooth dongle, over
+	 %% RFCOMM from Erlang (no rfcomm bind, no root). /car setup lists the
+	 %% dongles /bluetooth has heard. While parked only the 12V battery is read
+	 %% (every parked_interval s); while running (12V at or over
+	 %% running_voltage) also speed, rpm, fuel, hybrid battery, fault codes...
+	 %% every interval s. Alerts at low_voltage. These are the defaults but mac.
+	 %% {car, [{mac, "00:1D:A5:22:74:32"}, {channel, 1}, {protocol, "6"},
+	 %%        {interval, 60}, {parked_interval, 600}, {away_interval, 1800},
+	 %%        {low_voltage, 12.2}, {running_voltage, 13.0}]},
 	 %% A Weber iGrill Bluetooth thermometer (igrill_sensor, /grill), over BlueZ
 	 %% with busctl. /grill offers the MAC once /bluetooth has heard it. Alerts
 	 %% when a probe reaches its target, below low_battery percent, and if a

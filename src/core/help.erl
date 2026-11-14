@@ -48,6 +48,7 @@ command_lines() ->
      <<"/hub -- the Nest Hub: status, setup, say something, volume, play a link">>,
      <<"/grill -- the iGrill thermometer: status, setup, set a probe's target (/grill 63)">>,
      <<"/owners -- who owns which device">>,
+     <<"/car -- the car: 12V battery, last drive, fault codes; /car now, /car setup">>,
      <<"/plug -- the smart plugs: status and power draw, /plug <name> on|off "
        "(or \"turn off the <name>\")">>,
      <<"\"where is X\", \"X belongs to Y\", \"I am <name>\" -- device ownership">>,
