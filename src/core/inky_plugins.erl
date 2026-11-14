@@ -42,11 +42,18 @@ modules(Ebin) ->
           M <- [list_to_atom(filename:rootname(F))],
           ensure_loaded(M, filename:join(Ebin, filename:rootname(F)))].
 
+%% code:ensure_loaded/1 where loading on demand works (it serialises loaders
+%% that race); load_abs/1 by path where it doesn't (embedded mode). Either can
+%% lose a race to another process loading the same module, so whether it is
+%% loaded afterwards is the answer.
 ensure_loaded(Module, Path) ->
     erlang:module_loaded(Module) orelse
-        case code:load_abs(Path) of
-            {module, Module} -> true;
-            _ -> false
+        begin
+            case code:ensure_loaded(Module) of
+                {module, Module} -> ok;
+                _ -> code:load_abs(Path)
+            end,
+            erlang:module_loaded(Module)
         end.
 
 declares(Module, Behaviour) ->

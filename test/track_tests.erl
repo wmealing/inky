@@ -80,3 +80,22 @@ private_mac_test() ->
     ?assert(track:private_mac(<<"7a:49:f6:07:fe:1b">>)),
     ?assertNot(track:private_mac(<<"60:95:f8:b0:5e:48">>)),
     ?assertNot(track:private_mac({ble, <<"x">>})).
+
+name_match_test_() ->
+    M = fun track:name_match/2,
+    Tab = [<<"Samsung Galaxy Tab A">>],
+    [?_assertEqual(exact, M(<<"samsung galaxy tab a">>, Tab)),
+     ?_assertEqual(exact, M(<<"wade phone">>, [<<"wade_phone">>])),
+     ?_assertEqual(exact, M(<<"graviton">>, [<<"Graviton.local">>, <<"graviton">>])),
+     %% Cut short by /devices, ellipsis and all.
+     ?_assertEqual(part, M(<<"Samsung Galaxy T"/utf8, 16#2026/utf8>>, Tab)),
+     ?_assertEqual(part, M(<<"Samsung Gal...">>, Tab)),
+     ?_assertEqual(part, M(<<"galaxy tab">>, Tab)),
+     ?_assertEqual(part, M(<<"Galaxy-Tab">>, Tab)),
+     ?_assertEqual(words, M(<<"tab samsung">>, Tab)),
+     ?_assertEqual(words, M(<<"sam gal">>, Tab)),
+     ?_assertEqual(nomatch, M(<<"galaxy watch">>, Tab)),
+     ?_assertEqual(nomatch, M(<<"">>, Tab)),
+     ?_assertEqual(nomatch, M(<<"...">>, Tab)),
+     %% The best of several names counts.
+     ?_assertEqual(exact, M(<<"tv">>, [<<"Sony Bravia">>, <<"tv">>]))].

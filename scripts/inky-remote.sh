@@ -22,7 +22,7 @@
 # INKY_COOKIE overrides it.
 set -eu
 
-NUC=${NUC:-bot@192.168.1.91}
+NUC=${NUC:-bot@192.168.1.162}
 NUC_IP=${NUC_IP:-${NUC#*@}}
 NODE_HOST=${NODE_HOST:-fedora}
 NODE=inky@$NODE_HOST

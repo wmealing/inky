@@ -195,12 +195,13 @@ narrow(Devices, Subjects, Wanted) ->
     [D || #track_device{id = Id, name = N, subject = S} = D <- Devices,
           lists:member(S, Owners) orelse hit(W, Id) orelse hit(W, N)].
 
-%% "dog" finds "the dog"; "wade phone" finds wade_phone.
+%% "dog" finds "the dog"; "wade phone" finds wade_phone; "galaxy tab" and
+%% "samsung gal…" (cut short in /devices) find "Samsung Galaxy Tab A".
 hit(W, Name) when is_tuple(Name) ->
     hit(W, track:label(Name));
 hit(W, Name) ->
     L = binary:replace(low(Name), <<"_">>, <<" ">>, [global]),
-    L =:= W orelse binary:match(L, W) =/= nomatch orelse binary:match(W, L) =/= nomatch.
+    track:name_match(W, [L]) =/= nomatch orelse binary:match(W, L) =/= nomatch.
 
 %% Owned groups first, devices with no owner (found on the network, never
 %% claimed in config) last.

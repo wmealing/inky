@@ -2,7 +2,7 @@
 
 %% Supervisor for device tracking. See tracking-plan.md.
 %%
-%% Separate from inky_sup for the same reason as fact_sup and inky_sensor_sup:
+%% Separate from inky_sup for the same reason as inky_sensor_sup:
 %% a tracking failure (unwritable Mnesia dir, a source crash-looping) burns
 %% this supervisor's restart budget, never inky_sup's {one_for_one, 3, 5}.
 %%

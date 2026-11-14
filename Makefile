@@ -20,7 +20,7 @@
 # SSH reuses one connection per run, so a password is asked for once.
 # (macOS ships GNU Make 3.81: no .ONESHELL, so recipes are single shell lines.)
 
-NUC      ?= bot@192.168.1.91
+NUC      ?= bot@192.168.1.162
 SRC_DIR  ?= inky
 REL_DIR  ?= inky-release
 VSN      ?= 0.1.0
@@ -215,7 +215,7 @@ hot:
 #
 # A dev-mode release in _build/default/rel/inky, using this checkout's
 # config/sys.config and the local Ollama. It runs from the release root, so
-# its state (data/: Mnesia, facts, logs) lives in _build/default/rel/inky/data,
+# its state (data/: Mnesia, memory, reminders, logs) lives in _build/default/rel/inky/data,
 # separate from the NUC's. Only one copy of the bot may poll Telegram at once:
 # stop the NUC's before starting this, and this before the NUC comes back.
 

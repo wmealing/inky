@@ -4,7 +4,7 @@
 %%
 %%   json(Messages, Schema, Opts)  one reply, constrained to a JSON schema
 %%                                 and decoded -- for code that wants data
-%%                                 (splitting a question, extracting facts)
+%%                                 (splitting a question)
 %%   stream(Messages, Tools)       a streamed chat reply, for ollama_worker
 %%
 %% Settings: {ollama, [{url, ...}, {model, ...}]} in the inky app env.

@@ -123,41 +123,9 @@
 			{mailbox_alert, 100},
 			{table_alert_pct, 80}]},
 
-	 %% Where extracted facts are persisted. Relative paths resolve against
-	 %% the release's working directory -- do NOT point this into priv/,
-	 %% which is read-only in a prod release and gets replaced wholesale on
-	 %% upgrade. The directory is created if it does not exist.
-	 {fact_store, [{file, "data/facts.dets"}]},
-
-	 %% Fact extraction. All keys optional; these are the defaults.
-	 %%
-	 %% min_confidence is the score below which an extracted fact is thrown
-	 %% away rather than stored. Drop it to 0 to keep everything, which is
-	 %% what you want while tuning priv/dict/*.txt -- the "slots filled"
-	 %% line from the facts sensor shows how the rules are doing.
-	 %%
-	 %% llm_enrich sends facts that still have empty slots to Ollama for a
-	 %% second pass. Off by default: the rule pass is deterministic and
-	 %% quotes the sentence verbatim, whereas the model will occasionally
-	 %% invent a detail. Enriched facts are stored with source=merged so
-	 %% the two stay tellable apart. This talks to Ollama directly rather
-	 %% than through ollama_worker, so it never queues behind live chat.
-	 {fact_extractor, [{min_confidence, 20},
-			   {max_text_bytes, 8192},
-			   {llm_enrich, false},
-			   {llm_override, false},
-			   {llm_model, <<"qwen2.5:7b">>},
-			   {llm_url, <<"http://localhost:11434/api/chat">>},
-			   {llm_timeout, 60000},
-			   {llm_queue_max, 50}]},
-
-	 %% The sensor that watches the above. stall_observed is how many
-	 %% messages may be observed between polls with zero facts produced
-	 %% before it complains.
-	 {fact_sensor, [{interval, 300000},
-			{stall_observed, 5},
-			{queue_alert, 25},
-			{size_alert_mb, 1536}]},
+	 %% "remember that ..." (memory_store). Relative paths resolve against the
+	 %% release's working directory -- not priv/, which a deploy replaces.
+	 {memory, [{file, "data/memory.dets"}]},
 
 	 %% Device tracking -- see tracking-plan.md. Omit `track' entirely and
 	 %% tracking still starts: it sweeps the local subnet and tracks every

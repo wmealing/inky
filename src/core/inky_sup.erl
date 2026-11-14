@@ -4,11 +4,11 @@
 %% each is started after everything it calls: `inky', which takes input
 %% from Telegram and hands it to the rest, comes after all it uses. The
 %% sensors come last of all: beam_sensor watches inky (and would alert that
-%% it's down on every boot otherwise), and fact_sensor/track_sensor read
-%% their subsystems.
+%% it's down on every boot otherwise), and track_sensor reads its
+%% subsystem.
 %%
-%% Each subsystem that touches hardware, disks or the network (facts,
-%% tracking, sensors) is a supervisor with its own restart budget, so one
+%% Each subsystem that touches hardware, disks or the network (tracking,
+%% sensors) is a supervisor with its own restart budget, so one
 %% crash-looping there exhausts its own intensity, never this one -- which
 %% would take the bot down with it.
 %%
@@ -32,11 +32,11 @@ init(top) ->
          worker(ollama_worker),      %% the conversation with the model
          worker(speech),             %% speaks on the Nest Hub (serves clips over HTTP)
          worker(reminder_server),    %% "remind me to ...": stores and sends them
+         worker(memory_store),       %% "remember that ...": what the user asked to keep
          worker(todo_runner),        %% "todo run": works through ~/inky-work/todo.md
          %% Owns the SmartThings token (OAuth refresh + rotating-token
          %% persistence); idle when not configured, no I/O at init.
          worker(smartthings_auth),
-         supervisor(fact_sup),
          supervisor(track_sup),
          #{id => telegram, start => {supervisor, start_link, [?MODULE, telegram]},
            restart => permanent, shutdown => infinity, type => supervisor,

@@ -35,6 +35,8 @@ command_lines() ->
     [<<"/version -- the build I'm running">>,
      <<"/reload -- re-read configuration">>,
      <<"/clear (or /new) -- forget our conversation and start fresh">>,
+     <<"\"remember that X\", \"memories\", \"what do you remember about X\", "
+       "\"forget memory 3\" -- things to keep">>,
      <<"\"remind me to X at 7pm\" (or in 20 minutes, tomorrow, on friday at 9am), "
        "\"reminders\", \"cancel reminder 3\" -- reminders">>,
      <<"/todo <what to do> (or \"todo: ...\") -- add to the todo list">>,
@@ -46,11 +48,11 @@ command_lines() ->
      <<"\"list all devices\" (or /devices) -- everything on the network, online or not">>,
      <<"/tv -- the Sony TV: status, setup, on/off, volume, inputs, apps">>,
      <<"/hub -- the Nest Hub: status, setup, say something, volume, play a link">>,
-     <<"/grill -- the iGrill thermometer: status, setup, set a probe's target (/grill 63)">>,
-     <<"/owners -- who owns which device">>,
      <<"/car -- the car: 12V battery, last drive, fault codes; /car now, /car setup">>,
      <<"/plug -- the smart plugs: status and power draw, /plug <name> on|off "
        "(or \"turn off the <name>\")">>,
+     <<"/grill -- the iGrill thermometer: status, setup, set a probe's target (/grill 63)">>,
+     <<"/owners -- who owns which device">>,
      <<"\"where is X\", \"X belongs to Y\", \"I am <name>\" -- device ownership">>,
      <<"\"call <device> Sony TV\", \"rename X to Y\" -- name a device">>,
      <<"\"forget device X\" (or /forget X) -- remove a device that's gone for good">>,

@@ -107,6 +107,9 @@ init([]) ->
                           "never say you have. If asked for one, tell the user to "
                           "say \"remind me to <what> <when>\", e.g. \"remind me to "
                           "call mum in 20 minutes\".\n"
+                          "You cannot remember things between conversations yourself, "
+                          "and must never say you will. To keep something, the user "
+                          "says \"remember that <what>\".\n"
                           "You may be offered tools for this message. Only call "
                           "a tool when the user's request clearly needs it. For "
                           "every other question, answer directly yourself "
@@ -165,7 +168,6 @@ answer_message(ChatId, Question, State) ->
                     {[], undefined, [], []}, Parts),
     Reply = iolist_to_binary(lists:join(<<"\n\n">>, lists:reverse(Said))),
     New = remember(State#state{pending = undefined}, Question, Reply, Pending),
-    observe_reply(ChatId, Reply),
     Sent = iolist_to_binary(lists:join(<<"\n\n">>, [R || R <- [Reply | Errors], R =/= <<>>])),
     {New, maps:merge(#{answer => Sent, steps => Steps, parts => Parts},
                      case Errors of
@@ -177,13 +179,24 @@ answer_message(ChatId, Question, State) ->
 %% before the message, so it gets its own tools and the model one thing to
 %% do. The first action held for a yes wins.
 answer_part(ChatId, Part, #state{history = History}, {Said, Held, Steps, Errors}) ->
-    case process_interaction(ChatId, History ++ [message(<<"user">>, Part)]) of
+    case process_interaction(ChatId, History ++ notes(Part) ++ [message(<<"user">>, Part)]) of
         {ok, Text, Pending, PartSteps} ->
             {[Text | Said], first_held(Held, Pending), Steps ++ PartSteps, Errors};
         {error, Reason} ->
             Error = iolist_to_binary(io_lib:format("Ollama error: ~p", [Reason])),
             send(ChatId, Error),
             {Said, Held, Steps, Errors ++ [Error]}
+    end.
+
+%% Memories that may answer the question, beside it for this turn only
+%% (history keeps the question as asked): the model needn't call a tool.
+notes(Part) ->
+    case memory:notes(Part) of
+        [] -> [];
+        Lines -> [message(<<"system">>,
+                          iolist_to_binary(["The user asked you to remember these, and they "
+                                            "may answer the next message:\n",
+                                            lists:join("\n", [["- ", L] || L <- Lines])]))]
     end.
 
 %% History records the message as asked and everything said back -- but
@@ -201,14 +214,6 @@ trim([System | Rest], Max) when length(Rest) > Max ->
     [System | lists:nthtail(length(Rest) - Max, Rest)];
 trim(History, _Max) ->
     History.
-
-%% Hand the bot's own reply to the fact extractor. A cast: fact_extractor
-%% must never call back into this process.
-observe_reply(_ChatId, <<>>) ->
-    ok;
-observe_reply(ChatId, Text) ->
-    fact_extractor:observe(#{speaker => bot, username => <<"inky">>, chat_id => ChatId,
-                             text => Text, said_at => erlang:system_time(second)}).
 
 %% --- Interaction logic ---
 %% Streams a response; if the model asks for a tool call, run it locally

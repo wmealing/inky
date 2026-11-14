@@ -7,9 +7,7 @@
 %%   tomorrow / tonight / friday / next monday / 3/11 / 2026-11-03
 %%   tomorrow at 7pm / at 9am on friday / tomorrow morning / friday evening
 %%
-%% fact_time reads phrases about the past, where a bare "7pm" means that
-%% day even if it has gone; a reminder always means the next 7pm, so it has
-%% its own reader. Anything not understood is an error rather than a guess:
+%% A reminder always means the next 7pm, even when today's has gone. Anything not understood is an error rather than a guess:
 %% a reminder at the wrong time is worse than being asked again.
 %%
 %% Defaults: a day with no time is 9am; morning 9, afternoon 3pm, evening

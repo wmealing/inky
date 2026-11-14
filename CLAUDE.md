@@ -65,8 +65,8 @@ do. If `make remote-check` fails, say so and fall back to `make deploy`.
 
 How `make hot` works: `scripts/inky-remote.sh` (connection setup) runs
 `scripts/inky_remote_client.erl`, which asks `reload:hashes/1` what differs and sends
-it to `reload:hot/2`. That compiles with the NUC's asdf OTP compiler (the release has
-none), writes the sources into `~/inky` only once all compiled, then calls
+it to `reload:hot/2`. That compiles with the release's own `compiler` (a load-only app
+in `rebar.config`), writes the sources into `~/inky` only once all compiled, then calls
 `reload:start_new/1` and `reload:restart/1` (through each supervisor, so restarts aren't
 counted as crashes). The cookie fetch on first use is the only ssh.
 
@@ -119,7 +119,7 @@ and track sources are discovered by behaviour, so a module's folder is purely fo
 - `src/tools/` (`inky_tool`, read-only), `src/controllers/` (`inky_controller`, things
   that act), `src/sensors/` (`inky_sensor`).
 - Whole features keep their own sensor, tool and controller with them: `src/track/`,
-  `src/fact/`, `src/samsung/`, `src/sony/`, `src/cast/`, `src/speech/`,
+  `src/memory/`, `src/samsung/`, `src/sony/`, `src/cast/`, `src/speech/`,
   `src/reminder/`, `src/igrill/`, `src/todo/`, `src/tuya/`, `src/car/`.
 - `include/`: all `.hrl` files.
 
@@ -127,7 +127,7 @@ and track sources are discovered by behaviour, so a module's folder is purely fo
 
 **Supervision tree** (`inky_sup`, one_for_one): children start in order and stop in
 reverse, each after everything it calls: `message_user`, `ollama_worker`, `speech`,
-`reminder_server`, `todo_runner`, `smartthings_auth`, `fact_sup`, `track_sup`, a
+`reminder_server`, `memory_store`, `todo_runner`, `smartthings_auth`, `track_sup`, a
 `telegram` group (rest_for_one: `pe4kin_receiver`, the long poll, then `inky`,
 subscribed to it), and last `inky_sensor_sup` (beam_sensor watches inky and would
 otherwise alert "inky is not running" on every boot). Each subsystem supervisor has its
@@ -141,7 +141,7 @@ handling one is logged, never a crash. `validate:for/1` checks `allowed_users`. 
 `inky:route/3` offers the text to `routes/0`, an ordered list of handlers
 `fun(Text, #{chat, user, reply_to}) -> {reply, T} | {reply_pre, T} | pass`; the first
 that answers wins, and `ollama_worker:ask/3` gets the rest. **Add a command by adding a
-handler to `routes/0`.** Anything that writes state (reminders, todos, device
+handler to `routes/0`.** Anything that writes state (reminders, memory, todos, device
 ownership, saving a reply, "run X") is a route, not a tool: a small model says "done!"
 without calling the tool.
 
@@ -238,8 +238,10 @@ naming is `track_chat`, the inventory `device_tool` (`/devices`), "who's home"
   cloud (`sys.config.example`).
 - Samsung washer/dryer (`smartthings`, `smartthings_auth` for the rotating OAuth
   token, `samsung_sensor`, `samsung_controller`): cloud only.
-- Facts (`src/fact/`): extracted from both sides of the chat by rules and the model,
-  stored in DETS, and searched by the model with `fact_tool`.
+- Memory (`memory` route, `memory_store`, `memory_tool`): "remember that X" keeps X
+  exactly, in DETS; "memories", "what do you remember about X", "forget memory 3"; the
+  model searches it with `recall_memory`. Nothing is inferred from conversation: the
+  rule-based fact extractor it replaced stored greetings and questions (Nov 2026).
 - File tools (`read_file_tool`, `write_file_tool`, `execute_tool`) and `save_reply`
   ("save this to learning.md", the last reply written exactly).
 - Host and VM health (`host_sensor`, `beam_sensor`: watch `inky`'s mailbox depth).
@@ -255,6 +257,3 @@ naming is `track_chat`, the inventory `device_tool` (`/devices`), "who's home"
 
 - Logging is `io:format` throughout (journald captures stdout). Moving to `logger`
   would give levels and metadata, but changes every log line people grep for.
-- `fact_rules` resolves a weekday against the *future* even for past tense ("I fixed
-  the pump on Tuesday", said on a Saturday, becomes the coming Tuesday), and stores
-  questions and greetings ("what is the weather?", "hello") as facts.

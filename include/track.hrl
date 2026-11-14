@@ -4,7 +4,7 @@
 %% them), so adding a field means migrating the table -- mnesia:transform_table/3
 %% -- not just recompiling.
 %%
-%% Timestamps are epoch seconds throughout, matching fact.hrl.
+%% Timestamps are epoch seconds throughout.
 
 %% An owner of devices. Where a subject is, is read off its devices (see
 %% track:subject_status/2); subjects also decide who may see what.

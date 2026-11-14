@@ -139,11 +139,8 @@ reload_modules() ->
 %%--------------------------------------------------------------------
 %% Hot: compile sources on this node and load them.
 %%
-%% The release has no compiler app, so one is borrowed from an OTP install on the
-%% same machine (`compiler`, or found: see find_compiler/0). It must be that
-%% install's own runtime version: the check is that its root holds erts-<this
-%% VM's version>. In embedded mode nothing is loaded on demand, so all of the
-%% compiler's modules are loaded up front.
+%% The compiler is in the release as a load-only app (rebar.config), so it
+%% always matches this VM.
 %%
 %% Everything is compiled before anything is loaded, so one bad file loads
 %% nothing. Each beam is also written next to the running one (or into inky's
@@ -151,25 +148,18 @@ reload_modules() ->
 %% replaces them all. A new module isn't in the boot script or inky.app, so
 %% inky_plugins finds modules by inky's ebin instead, and loads them at start.
 %%
-%% Opts: includes (dirs for -include, in order), compiler (the compiler app's
-%% dir), outdir (where to write beams instead of beside the old ones).
+%% Opts: includes (dirs for -include, in order), outdir (where to write beams
+%% instead of beside the old ones).
 
 -spec compile([file:filename()], map()) ->
           {ok, [{module(), loaded | new, [binary()]}]} | {error, term()}.
 compile(Files, Opts) ->
-    case ensure_compiler(maps:get(compiler, Opts, undefined)) of
-        ok ->
-            CompileOpts = [binary, return, debug_info, warn_deprecated_catch
-                           | [{i, I} || I <- maps:get(includes, Opts, [])]],
-            Results = [compile:file(F, CompileOpts) || F <- Files],
-            case [E || {error, Errs, _} <- Results, E <- messages(Errs)] of
-                [] ->
-                    {ok, [load(M, Bin, messages(Warns), Opts) || {ok, M, Bin, Warns} <- Results]};
-                Errors ->
-                    {error, {compile, Errors}}
-            end;
-        Error ->
-            Error
+    CompileOpts = [binary, return, debug_info, warn_deprecated_catch
+                   | [{i, I} || I <- maps:get(includes, Opts, [])]],
+    Results = [compile:file(F, CompileOpts) || F <- Files],
+    case [E || {error, Errs, _} <- Results, E <- messages(Errs)] of
+        [] -> {ok, [load(M, Bin, messages(Warns), Opts) || {ok, M, Bin, Warns} <- Results]};
+        Errors -> {error, {compile, Errors}}
     end.
 
 load(Mod, Bin, Warnings, Opts) ->
@@ -195,40 +185,6 @@ location({Line, _Col}) -> integer_to_list(Line);
 location(Line) when is_integer(Line) -> integer_to_list(Line);
 location(_) -> "-".
 
-ensure_compiler(Dir) ->
-    case {code:which(compile), Dir} of
-        {Path, _} when is_list(Path) -> ok;
-        {non_existing, undefined} ->
-            case find_compiler() of
-                {ok, Found} -> ensure_compiler(Found);
-                error -> {error, no_compiler}
-            end;
-        {non_existing, _} ->
-            Erts = "erts-" ++ erlang:system_info(version),
-            Root = filename:dirname(filename:dirname(Dir)),
-            case filelib:is_dir(filename:join(Root, Erts)) of
-                false -> {error, {compiler_not_for, Erts, Dir}};
-                true ->
-                    Ebin = filename:join(Dir, "ebin"),
-                    true = code:add_pathz(Ebin),
-                    [{module, _} = code:load_abs(filename:rootname(B))
-                     || B <- filelib:wildcard(filename:join(Ebin, "*.beam"))],
-                    ok
-            end
-    end.
-
-%% An OTP install on this machine whose runtime is this VM's: asdf's (how the
-%% NUC builds the release), or a system one.
-find_compiler() ->
-    Erts = "erts-" ++ erlang:system_info(version),
-    Roots = filelib:wildcard(filename:join(home(), ".asdf/installs/erlang/*"))
-        ++ ["/usr/lib64/erlang", "/usr/lib/erlang", "/usr/local/lib/erlang"],
-    case [C || R <- Roots, filelib:is_dir(filename:join(R, Erts)),
-               C <- lists:reverse(lists:sort(filelib:wildcard(filename:join(R, "lib/compiler-*"))))] of
-        [C | _] -> {ok, C};
-        [] -> error
-    end.
-
 home() ->
     case os:getenv("HOME") of
         false -> "/";
@@ -246,8 +202,8 @@ home() ->
 %% run changes nothing, and the next one still sees the same differences. A
 %% changed .hrl recompiles every module.
 %%
-%% Opts: src, restart (default true: start_new/1 and restart/1 after loading),
-%% compiler. Returns what was loaded, started and restarted.
+%% Opts: src, restart (default true: start_new/1 and restart/1 after loading).
+%% Returns what was loaded, started and restarted.
 
 -spec hashes(map()) -> #{string() => binary()}.
 hashes(Opts) ->
@@ -279,7 +235,7 @@ hot(Sources, Opts) ->
                  end,
         Files = [filename:join(Stage, F) || F <- Staged] ++ Others,
         Includes = [filename:join(Stage, "include"), filename:join(Root, "include")],
-        case compile(Files, (maps:with([compiler, outdir], Opts))#{includes => Includes}) of
+        case compile(Files, (maps:with([outdir], Opts))#{includes => Includes}) of
             {ok, Loaded} ->
                 [begin
                      ok = filelib:ensure_dir(filename:join(Root, F)),
@@ -310,7 +266,10 @@ hot(Sources, Opts) ->
 %% restart_child: a clean shutdown that doesn't count towards the supervisor's
 %% restart intensity (inky_sup's is 3 in 5s, so killing a few at once would take
 %% the whole tree down). Restarting a supervisor restarts everything under it. A
-%% process with no supervisor, or under a simple_one_for_one, is killed.
+%% process with no supervisor, or under a simple_one_for_one, is killed -- unless
+%% it is a supervisor itself: one with no supervisor above it is the top of an
+%% application (inky_sup), and killing it stops the application. That is left
+%% alone and reported, for a make deploy.
 
 -spec restart([module()]) -> [{module(), atom() | pid(), restarted | killed | {failed, term()}}].
 restart(Mods) ->
@@ -352,8 +311,10 @@ restart_one(Pid) ->
                 Error -> {failed, Error}
             end;
         none ->
-            exit(Pid, kill),
-            killed
+            case proc_lib:translate_initial_call(Pid) of
+                {supervisor, _, _} -> {failed, top_supervisor_needs_deploy};
+                _ -> exit(Pid, kill), killed
+            end
     end.
 
 %% The supervisor and child id, found through the parent in '$ancestors'. The

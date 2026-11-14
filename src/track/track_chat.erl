@@ -75,7 +75,7 @@
                 | {i_am, Name :: binary()}
                 | {device_kind, Device :: binary(), atom()}
                 | {unknown_kind, Device :: binary(), Word :: binary()}
-                | {rename, Device :: binary(), Name :: binary()}
+                | {rename, Device :: binary(), Name :: binary(), #{explicit := boolean()}}
                 | {forget, Device :: binary(), #{explicit := boolean(), anyway := boolean()}}
                 | owners
                 | none.
@@ -202,17 +202,19 @@ device_kind_atom(W) ->
 
 %% "rename X to Y", "X is called Y", "call X Y" (X one word: a MAC, IP or
 %% single-word name) or "call X "Y"" (quoted). Acted on only if X is a known
-%% device, so "my dog is called Rex" still reaches the model.
+%% device, so "my dog is called Rex" still reaches the model. "rename X to
+%% Y" is explicit: X may be part of a name (one cut short in /devices); the
+%% others need the whole name, so "call me later" doesn't rename "Home Hub".
 rename(T) ->
-    Patterns = ["^rename\\s+(.+?)\\s+(?:to|as)\\s+(.+)$",
-                "^(.+?)\\s+is\\s+(?:now\\s+)?(?:called|named)\\s+(.+)$",
-                "^(?:call|name)\\s+(.+?)\\s+[\"\x{201C}](.+)[\"\x{201D}]$",
-                "^(?:call|name)\\s+(\\S+)\\s+(.+)$"],
-    case [M || P <- Patterns, {match, M} <- [re(T, P)]] of
-        [[Dev, New] | _] ->
+    Patterns = [{"^rename\\s+(.+?)\\s+(?:to|as)\\s+(.+)$", true},
+                {"^(.+?)\\s+is\\s+(?:now\\s+)?(?:called|named)\\s+(.+)$", false},
+                {"^(?:call|name)\\s+(.+?)\\s+[\"\x{201C}](.+)[\"\x{201D}]$", false},
+                {"^(?:call|name)\\s+(\\S+)\\s+(.+)$", false}],
+    case [{M, E} || {P, E} <- Patterns, {match, M} <- [re(T, P)]] of
+        [{[Dev, New], Explicit} | _] ->
             Name = string:trim(New, both, " \"\x{201C}\x{201D}'"),
             case Name =/= <<>> andalso string:length(Name) =< 40 of
-                true -> {rename, name(Dev), Name};
+                true -> {rename, name(Dev), Name, #{explicit => Explicit}};
                 false -> none
             end;
         [] -> none
@@ -297,7 +299,7 @@ act({device_kind, DevName, Kind}, User) ->
         Other -> device_problem(Other, DevName)
     end;
 act({forget, DevName, #{explicit := Explicit, anyway := Anyway}}, _User) ->
-    case known_device(DevName) of
+    case known_device(DevName, Explicit) of
         {ok, #track_device{id = Id} = D} ->
             case forget_check(D, track_store:presence(Id)) of
                 configured ->
@@ -319,11 +321,16 @@ act({forget, DevName, #{explicit := Explicit, anyway := Anyway}}, _User) ->
         not_found -> pass;
         Other -> device_problem(Other, DevName)
     end;
-act({rename, DevName, Name}, User) ->
-    case exact_device(DevName) of
+act({rename, DevName, Name, #{explicit := Explicit}}, User) ->
+    Found = case Explicit of
+                true -> find_device(DevName);
+                false -> exact_device(DevName)
+            end,
+    case Found of
         {ok, D} ->
             ok = track_store:set_name(D#track_device.id, Name, User),
             reply([dev_text(D), " is now called ", Name, "."]);
+        not_found when Explicit -> device_problem(not_found, DevName);
         not_found -> pass;
         Other -> device_problem(Other, DevName)
     end;
@@ -461,7 +468,9 @@ exact_device(Name) ->
 
 %% A device by MAC, IP or exact name, never discovering one: for forgetting,
 %% where taking on a new device to remove it would be absurd.
-known_device(Name) ->
+%% Explicit ("forget device X") takes part of a name, as find_device does;
+%% a bare "forget X" only a whole name.
+known_device(Name, Explicit) ->
     case mac(Name) of
         {ok, Mac} ->
             case {track_store:device_for({mac, Mac}), track_store:device_for({bt, Mac})} of
@@ -472,6 +481,8 @@ known_device(Name) ->
         error ->
             case inet:parse_ipv4strict_address(binary_to_list(Name)) of
                 {ok, _} -> by_ip(Name);
+                {error, _} when Explicit ->
+                    by_name(Name);
                 {error, _} ->
                     W = string:lowercase(Name),
                     one([D || D <- track_store:devices(), lists:member(W, device_names(D))])
@@ -503,7 +514,7 @@ find_device(Name) ->
         error ->
             case inet:parse_ipv4strict_address(binary_to_list(Name)) of
                 {ok, _} -> by_ip(Name);
-                {error, _} -> by_name(string:lowercase(Name))
+                {error, _} -> by_name(Name)
             end
     end.
 
@@ -531,14 +542,19 @@ by_ip(Ip) ->
                            maps:get(ip, M, undefined) =:= Ip])
     end.
 
-%% Exact name, hostname, hostname's first label or id first; a unique
-%% substring of the name or hostname after that.
+%% The devices matching best (track:name_match/2) against the name,
+%% hostname, hostname's first label or id: an exact name wins over part of
+%% one, part of one over words in any order.
+%% Only that best tier counts, so "tv" finds the device called TV even when
+%% "Sony TV" exists too.
 by_name(W) ->
-    Devices = track_store:devices(),
-    case [D || D <- Devices, lists:member(W, device_names(D))] of
-        [] -> one([D || D <- Devices,
-                        lists:any(fun(N) -> binary:match(N, W) =/= nomatch end, device_names(D))]);
-        Exact -> one(Exact)
+    one(best_named(W, track_store:devices())).
+
+best_named(W, Devices) ->
+    Ranked = [{track:name_match(W, device_names(D)), D} || D <- Devices],
+    case [R || R <- [exact, part, words], lists:keymember(R, 1, Ranked)] of
+        [Best | _] -> [D || {R, D} <- Ranked, R =:= Best];
+        [] -> []
     end.
 
 device_names(#track_device{id = Id, name = N, meta = M}) ->

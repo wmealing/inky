@@ -17,7 +17,7 @@ connection.
 The same targets work on the NUC, from `~/inky`:
 
 ```bash
-ssh bot@192.168.1.91
+ssh bot@192.168.1.162
 cd ~/inky && make deploy
 ```
 
@@ -89,8 +89,8 @@ Same steps 1–4, then:
 
 ## What is never touched
 
-- **`~/inky-release/data`:** the Mnesia database (devices, owners, history) and the
-  facts store.
+- **`~/inky-release/data`:** the Mnesia database (devices, owners, history), memory
+  and reminders.
 - **The random cookie** in `releases/0.1.0/vm.args`. Erlang distribution is
   reachable from the LAN, so it must not be the guessable default. `bin/inky
   remote_console` and `bin/inky eval` read it from there, so they still work.
@@ -133,8 +133,8 @@ Everything goes over the distribution connection, with no ssh or rsync
    copy, `~/inky`. The client sends every local `src/**/*.erl` and `include/**/*.hrl`
    that differs, plus any `FILES=`, changed or not.
 2. **Compiling:** `reload:hot/2` stages them, compiles (every module if a `.hrl`
-   changed) and loads. The release has no compiler, so the node finds and borrows the
-   NUC's own OTP one (asdf); `reload` checks it has the release's ERTS. Everything is
+   changed) and loads, with the release's own `compiler` (a load-only app in
+   `rebar.config`). Everything is
    compiled before anything is loaded, so one error loads nothing.
 3. **Saving the source:** only once everything compiled are the sources written into
    `~/inky`. So a failed run changes nothing, and the next one sees the same
@@ -174,7 +174,7 @@ Override any of these on the command line, e.g. `make deploy NUC=bot@10.0.0.5`:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `NUC` | `bot@192.168.1.91` | SSH target |
+| `NUC` | `bot@192.168.1.162` | SSH target |
 | `SRC_DIR` | `inky` | Source/build directory on the NUC (relative to `~`) |
 | `REL_DIR` | `inky-release` | Installed release on the NUC |
 | `VSN` | `0.1.0` | Release version (must match `rebar.config`) |
@@ -235,7 +235,7 @@ with this checkout's `config/sys.config` and the local Ollama (`ollama serve`).
 
 - **Only one copy may run.** Telegram hands each update to one poller, so stop the
   local bot before the NUC's comes back.
-- **Separate state.** It keeps its own `data/` (Mnesia, facts, logs) inside
+- **Separate state.** It keeps its own `data/` (Mnesia, memory, reminders, logs) inside
   `_build/default/rel/inky`, so `rm -rf _build` loses it.
 - **SmartThings.** The refresh token changes on every refresh. If the local bot
   refreshes using the `refresh_token` in `config/sys.config`, the NUC's saved token

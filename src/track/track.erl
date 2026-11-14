@@ -18,6 +18,7 @@
          cfg/1, cfg/2, timing/0, data_dir/0, discovery/0,
          norm_ident/1, validate_ident/1, validate_obs/1,
          subject_status/1]).
+-export([name_match/2]).
 
 -define(MAX_BIN, 256).
 
@@ -56,6 +57,47 @@ where() ->
 %% Remove a discovered device; see track_store:forget/1.
 forget(Id) ->
     track_store:forget(Id).
+
+%% How well a name typed in chat fits any of a device's names: exact, part
+%% (it appears in the name), words (each typed word starts a word of the
+%% name, any order) or nomatch, best first. A part anywhere ranks with one
+%% at the start, so "samsung" is ambiguous between "Samsung-Dryer" and
+%% "[TV] Samsung The Frame" rather than quietly picking the dryer. Case, a trailing ellipsis (a name copied from
+%% /devices, cut to fit) and the separators in hostnames (_ - . :) are
+%% ignored, so "samsung galaxy…", "Galaxy Tab" and "galaxy-tab" all
+%% find "Samsung Galaxy Tab A". Callers take the best rank any device
+%% reaches, so a whole name always beats a part of another.
+-spec name_match(binary(), [binary()]) -> exact | part | words | nomatch.
+name_match(Query, Names) ->
+    case norm_name(Query) of
+        <<>> -> nomatch;
+        Q ->
+            Ns = [norm_name(N) || N <- Names],
+            Ranks = [name_rank(Q, N) || N <- Ns, N =/= <<>>],
+            hd([R || R <- [exact, part, words], lists:member(R, Ranks)]
+               ++ [nomatch])
+    end.
+
+name_rank(Q, Q) -> exact;
+name_rank(Q, N) ->
+    case binary:match(N, Q) of
+        {_, _} -> part;
+        nomatch ->
+            Words = binary:split(N, <<" ">>, [global]),
+            All = lists:all(fun(W) -> lists:any(fun(NW) -> string:prefix(NW, W) =/= nomatch end,
+                                                Words)
+                            end, binary:split(Q, <<" ">>, [global])),
+            case All of
+                true -> words;
+                false -> nomatch
+            end
+    end.
+
+norm_name(B) ->
+    L = string:lowercase(unicode:characters_to_binary(B)),
+    Cut = re:replace(L, "(\x{2026}|\\.\\.\\.)\\s*$", "", [unicode, {return, binary}]),
+    S = re:replace(Cut, "[\\s_.:-]+", " ", [global, unicode, {return, binary}]),
+    string:trim(S).
 
 %% A MAC with the locally-administered bit set is randomised: what phones,
 %% tablets and laptops use per Wi-Fi network for privacy. Fixed hardware
@@ -132,7 +174,7 @@ discovery() ->
               max_devices => proplists:get_value(max_devices, Props, 500)}
     end.
 
-%% Relative to the run directory, never priv/ -- same rule as fact_store.
+%% Relative to the run directory, never priv/ -- same rule as memory_store.
 data_dir() ->
     cfg(data_dir, "data").
 

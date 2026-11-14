@@ -73,6 +73,7 @@ warnings_are_returned_as_text(Dir) ->
 restart_test_() ->
     {foreach, fun setup/0, fun cleanup_sup/1,
      [fun supervised_server_is_restarted_on_the_new_code/1,
+      fun top_supervisor_is_left_alone/1,
       fun unsupervised_process_on_old_code_is_killed/1]}.
 
 cleanup_sup(Dir) ->
@@ -124,6 +125,17 @@ supervised_server_is_restarted_on_the_new_code(Dir) ->
      ?_assertNotEqual(Srv, whereis(reload_hot_srv)),
      ?_assertEqual(new, gen_server:call(reload_hot_srv, get)),
      ?_assertEqual(Other, whereis(reload_hot_other)),
+     ?_assertEqual(Sup, whereis(reload_hot_sup))].
+
+%% inky_sup's parent is the application master: killing it would stop inky.
+top_supervisor_is_left_alone(Dir) ->
+    {ok, _} = reload:compile([server(Dir, reload_hot_srv, old), server(Dir, reload_hot_other, other),
+                              sup(Dir)], opts(Dir)),
+    {ok, Sup} = reload_hot_sup:start_link(),
+    unlink(Sup),
+    {ok, _} = reload:compile([sup(Dir)], opts(Dir)),
+    R = reload:restart([reload_hot_sup]),
+    [?_assertEqual([{reload_hot_sup, reload_hot_sup, {failed, top_supervisor_needs_deploy}}], R),
      ?_assertEqual(Sup, whereis(reload_hot_sup))].
 
 unsupervised_process_on_old_code_is_killed(Dir) ->

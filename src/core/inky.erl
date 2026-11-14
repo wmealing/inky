@@ -15,6 +15,8 @@
          terminate/2, code_change/3]).
 
 -define(SERVER, ?MODULE).
+%% What conversation_log gets for both sides of a {reply_private, _}.
+-define(PRIVATE_LOGGED, <<"(private memory: not logged)">>).
 
 -define(POLL_RESTART_DELAY, 5000).  % 5 seconds before retrying
 -define(POLL_HEARTBEAT_INTERVAL, 30000).  % Look at the long poll every 30 seconds
@@ -108,13 +110,6 @@ handle_message(ChatId, Text, Username, Message) ->
     Ctx = #{chat => ChatId, user => Username, reply_to => reply_to(Message)},
     case validate:for(Username) of
         true ->
-            %% Recorded before acting on it; only allowed users' words are
-            %% worth remembering. Text sent to the TV isn't anyone's words.
-            bravia_remote:is_reply(Ctx) orelse
-                fact_extractor:observe(#{speaker => user, username => Username, chat_id => ChatId,
-                                         text => Text,
-                                         said_at => maps:get(<<"date">>, Message,
-                                                             erlang:system_time(second))}),
             route(Text, Ctx);
         false ->
             inky_telegram:send(ChatId, <<"NOT VALID USER - STOP SENDING MESSAGES HERE">>)
@@ -162,7 +157,9 @@ notice(Id, ChatId, Text) ->
 %% left to the model: small models drop tool calls).
 %%
 %% A handler is fun(Text, Ctx) -> {reply, Text} | {reply_pre, Text}
-%% | {reply_keyboard, Text, Rows} | pass,
+%% | {reply_keyboard, Text, Rows} | {reply_private, Text} | pass,
+%% reply_private being sent like reply, but logged with neither the question
+%% nor the answer (a private memory: conversation_log is plain files),
 %% where Ctx is #{chat := ChatId, user := Username, reply_to := Text | undefined},
 %% reply_to being the text of the message this one replies to.
 %% Each is {Name, Handler}; the name is what conversation_log records as
@@ -171,15 +168,16 @@ routes() ->
     [{<<"tv text">>, fun bravia_remote:reply/2},              %% text for the TV
      {<<"command">>, fun command/2},
      {<<"reminder">>, fun reminder:handle/2},                  %% "remind me to ..."
+     {<<"memory">>, fun memory:handle/2},                      %% "remember that ...", "memories"
      {<<"todo">>, fun todo:handle/2},                          %% "todo: ...", "todo run"
      {<<"save_reply">>, fun save_reply:handle/2},              %% "save this to learning.md"
      {<<"devices">>, fun device_tool:handle/2},                %% "list all devices"
      {<<"bluetooth">>, fun bt_tool:handle/2},                  %% "what bluetooth devices..."
      {<<"/tv">>, fun bravia_command:handle/2},
-     {<<"/car">>, fun car_command:handle/2},
-     {<<"/plug">>, fun tuya_command:handle/2},                 %% also "turn off the <plug>"
      {<<"/hub">>, fun cast_command:handle/2},
      {<<"/grill">>, fun igrill_command:handle/2},
+     {<<"/car">>, fun car_command:handle/2},
+     {<<"/plug">>, fun tuya_command:handle/2},                 %% also "turn off the <plug>"
      {<<"track_chat">>, fun(T, #{user := U}) -> track_chat:handle(T, U) end},  %% "graviton belongs to athene"
      {<<"run">>, fun run_command/2}].   %% "run date -u", so the model can't invent output
 
@@ -189,12 +187,16 @@ route(Text, #{chat := ChatId, user := User} = Ctx) ->
     At = erlang:system_time(millisecond),
     case first_answer(routes(), Text, Ctx) of
         {Name, Answer} ->
-            Reply = case Answer of
-                        {reply, R} -> inky_telegram:send(ChatId, R), R;
-                        {reply_pre, R} -> inky_telegram:send_pre(ChatId, R), R;
-                        {reply_keyboard, R, Rows} -> inky_telegram:send_keyboard(ChatId, R, Rows), R
-                    end,
-            conversation_log:record(#{question => Text, answer => unicode:characters_to_binary(Reply),
+            {Question, Reply} =
+                case Answer of
+                    {reply, R} -> inky_telegram:send(ChatId, R), {Text, R};
+                    {reply_pre, R} -> inky_telegram:send_pre(ChatId, R), {Text, R};
+                    {reply_keyboard, R, Rows} -> inky_telegram:send_keyboard(ChatId, R, Rows), {Text, R};
+                    {reply_private, R} ->
+                        inky_telegram:send(ChatId, R),
+                        {?PRIVATE_LOGGED, ?PRIVATE_LOGGED}
+                end,
+            conversation_log:record(#{question => Question, answer => unicode:characters_to_binary(Reply),
                                       by => Name, user => User, chat => ChatId, asked_at => At,
                                       took_ms => erlang:system_time(millisecond) - At});
         pass ->
@@ -302,7 +304,7 @@ clear_text({ok, 0}) ->
     <<"Already starting fresh: there was nothing to forget.">>;
 clear_text({ok, N}) ->
     iolist_to_binary(["Starting fresh: I've forgotten our last ", integer_to_list(N),
-                      " messages. Remembered facts, reminders and devices are kept."]);
+                      " messages. Memories, reminders and devices are kept."]);
 clear_text({error, busy}) ->
     <<"I'm still answering something; send /clear again in a moment.">>.
 

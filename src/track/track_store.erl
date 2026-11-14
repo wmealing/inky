@@ -2,7 +2,7 @@
 
 %% Mnesia setup and query API for tracking.
 %%
-%% Unlike fact_store, this process does not own its tables: Mnesia does. It
+%% Unlike memory_store, this process does not own its tables: Mnesia does. It
 %% exists to do the one-time setup before anything else in track_sup runs --
 %% start Mnesia, make the schema persistent, create missing tables, wait for
 %% them, re-seed config -- and to redo that if it's ever restarted. Reads and

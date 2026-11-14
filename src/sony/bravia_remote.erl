@@ -21,8 +21,8 @@
 %%
 %% Typing: the Type button sends prompt/0 with Telegram's reply box open
 %% (force_reply). A message replying to that prompt is typed on the TV by
-%% reply/2 (in inky:routes/0), so no state is kept between the two; and
-%% inky keeps such replies from the fact extractor (is_reply/1).
+%% reply/2 (in inky:routes/0), so no state is kept between the two
+%% (is_reply/1 tells such a reply).
 
 -export([message/0, callback/2, reply/2, is_reply/1, prompt/0]).
 %% Pure, for tests.
