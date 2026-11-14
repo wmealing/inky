@@ -120,7 +120,7 @@ and track sources are discovered by behaviour, so a module's folder is purely fo
   that act), `src/sensors/` (`inky_sensor`).
 - Whole features keep their own sensor, tool and controller with them: `src/track/`,
   `src/fact/`, `src/samsung/`, `src/sony/`, `src/cast/`, `src/speech/`,
-  `src/reminder/`, `src/igrill/`, `src/todo/`.
+  `src/reminder/`, `src/igrill/`, `src/todo/`, `src/tuya/`.
 - `include/`: all `.hrl` files.
 
 ## Architecture
@@ -229,6 +229,10 @@ naming is `track_chat`, the inventory `device_tool` (`/devices`), "who's home"
 - Speech (`speech`): local TTS served over HTTP and played on the Hub, `announce/2` for
   reminders, alerts and presence.
 - iGrill (`igrill` over BlueZ D-Bus, `igrill_sensor`, `/grill`).
+- Smart plugs (`tuya_plug` over `tuya`, the Tuya local protocol 3.3-3.5; `tuya_sensor`,
+  `tuya_controller`, `tuya_command` for `/plug` and "turn off the <name>"). Named by
+  their `/devices` name (found by MAC). Each needs its id and local key from Tuya's
+  cloud (`sys.config.example`).
 - Samsung washer/dryer (`smartthings`, `smartthings_auth` for the rotating OAuth
   token, `samsung_sensor`, `samsung_controller`): cloud only.
 - Facts (`src/fact/`): extracted from both sides of the chat by rules and the model,

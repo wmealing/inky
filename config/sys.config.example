@@ -17,6 +17,22 @@
 	 %% {bravia, [{mac, "48:5f:99:88:1c:7f"}, {psk, "your-key"}]},
 	 %% A Google Cast display/speaker, e.g. a Nest Hub (cast_sensor, /hub).
 	 %% {google_cast, [{mac, "3c:31:74:01:ba:87"}]},
+	 %% Tuya smart plugs, e.g. Arlec Grid Connect PC191HA/PC192HA (tuya_sensor,
+	 %% tuya_controller, /plug), spoken to locally on TCP 6668. Each one's device
+	 %% id and 16-character local key only come from Tuya's cloud: pair it in
+	 %% the Smart Life app (Grid Connect's own app can't be linked), create a
+	 %% Cloud project at platform.tuya.com on your account's data center
+	 %% (Australia: Central Europe, region eu), link the app account under
+	 %% Devices > Link App Account, then
+	 %% `uvx --from tinytuya python -m tinytuya wizard` writes devices.json with
+	 %% every id, key, MAC and version. Re-pairing a plug changes its key. A
+	 %% plug's name is its /devices name (found by MAC), so rename it there;
+	 %% name and ip here are for a plug the tracker hasn't seen. version is
+	 %% tried 3.5, 3.4, 3.3 if left out.
+	 %% {tuya, [{interval, 60000},
+	 %%         {devices, [#{name => "bedroom light", mac => "e4:ae:e4:52:4c:63",
+	 %%                      ip => "192.168.1.19", id => "bf0123456789abcdefghij",
+	 %%                      key => "0123456789abcdef", version => "3.5"}]}]},
 	 %% A Weber iGrill Bluetooth thermometer (igrill_sensor, /grill), over BlueZ
 	 %% with busctl. /grill offers the MAC once /bluetooth has heard it. Alerts
 	 %% when a probe reaches its target, below low_battery percent, and if a

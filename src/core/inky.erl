@@ -176,6 +176,7 @@ routes() ->
      {<<"devices">>, fun device_tool:handle/2},                %% "list all devices"
      {<<"bluetooth">>, fun bt_tool:handle/2},                  %% "what bluetooth devices..."
      {<<"/tv">>, fun bravia_command:handle/2},
+     {<<"/plug">>, fun tuya_command:handle/2},                 %% also "turn off the <plug>"
      {<<"/hub">>, fun cast_command:handle/2},
      {<<"/grill">>, fun igrill_command:handle/2},
      {<<"track_chat">>, fun(T, #{user := U}) -> track_chat:handle(T, U) end},  %% "graviton belongs to athene"

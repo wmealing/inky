@@ -25,7 +25,7 @@ controllers_test_() ->
              Log = filename:join(Base, "controllers.log"),
              Work = filename:join(Base, "work"),
              [%% Found by behaviour; one action keeps the controller's own name.
-              ?_assertEqual([execute_tool, samsung_controller, write_file_tool], lists:sort(inky_controllers:all())),
+              ?_assertEqual([execute_tool, samsung_controller, tuya_controller, write_file_tool], lists:sort(inky_controllers:all())),
               ?_assertEqual({ok, execute_tool, <<"run">>}, inky_controllers:lookup(<<"execute_file">>)),
               ?_assertEqual(error, inky_controllers:lookup(<<"execute_file_run">>)),
               ?_assertMatch([#{<<"function">> := #{<<"name">> := <<"write_file">>}}],
