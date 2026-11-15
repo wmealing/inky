@@ -48,7 +48,7 @@ command_lines() ->
      <<"\"list all devices\" (or /devices) -- everything on the network, online or not">>,
      <<"/tv -- the Sony TV: status, setup, on/off, volume, inputs, apps">>,
      <<"/hub -- the Nest Hub: status, setup, say something, volume, play a link">>,
-     <<"/car -- the car: 12V battery, last drive, fault codes; /car now, /car setup">>,
+     <<"/car -- the car: 12V battery, last drive, fault codes; /car now, /car graph, /car setup">>,
      <<"/plug -- the smart plugs: status and power draw, /plug <name> on|off "
        "(or \"turn off the <name>\")">>,
      <<"/grill -- the iGrill thermometer: status, setup, set a probe's target (/grill 63)">>,

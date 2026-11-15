@@ -17,7 +17,7 @@ connection.
 The same targets work on the NUC, from `~/inky`:
 
 ```bash
-ssh bot@192.168.1.162
+ssh bot@192.168.1.163
 cd ~/inky && make deploy
 ```
 
@@ -174,7 +174,7 @@ Override any of these on the command line, e.g. `make deploy NUC=bot@10.0.0.5`:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `NUC` | `bot@192.168.1.162` | SSH target |
+| `NUC` | `bot@192.168.1.163` | SSH target |
 | `SRC_DIR` | `inky` | Source/build directory on the NUC (relative to `~`) |
 | `REL_DIR` | `inky-release` | Installed release on the NUC |
 | `VSN` | `0.1.0` | Release version (must match `rebar.config`) |

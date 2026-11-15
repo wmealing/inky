@@ -20,7 +20,7 @@
 # SSH reuses one connection per run, so a password is asked for once.
 # (macOS ships GNU Make 3.81: no .ONESHELL, so recipes are single shell lines.)
 
-NUC      ?= bot@192.168.1.162
+NUC      ?= bot@192.168.1.163
 SRC_DIR  ?= inky
 REL_DIR  ?= inky-release
 VSN      ?= 0.1.0

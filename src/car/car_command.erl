@@ -5,10 +5,11 @@
 %%   /car          what the car sensor last read, and setup help if needed
 %%   /car now      read it now rather than at the next due time
 %%   /car setup    how to set it up, with the OBD dongles /bluetooth has heard
+%%   /car graph    the 12V battery over the last 2 days; /car graph 7 for a week
 
 -export([handle/2]).
 %% Pure, for tests.
--export([dongle_name/1]).
+-export([dongle_name/1, graph_days/1]).
 
 handle(Text, _Ctx) ->
     case re:run(string:trim(Text), "^/car(?:@\\S+)?(?:\\s+(.*))?$",
@@ -19,7 +20,12 @@ handle(Text, _Ctx) ->
                 W when W =:= <<"status">>; W =:= <<>> -> {reply, status()};
                 W when W =:= <<"now">>; W =:= <<"read">> -> {reply, read_now()};
                 W when W =:= <<"setup">>; W =:= <<"help">> -> {reply, setup()};
-                _ -> {reply, iolist_to_binary(["I don't know \"/car ", Args, "\". Try /car, /car now or /car setup."])}
+                W ->
+                    case graph_days(W) of
+                        {ok, Days} -> graph(Days);
+                        error -> {reply, iolist_to_binary(["I don't know \"/car ", Args,
+                                                           "\". Try /car, /car now, /car graph or /car setup."])}
+                    end
             end;
         nomatch -> pass
     end.
@@ -42,6 +48,23 @@ read_now() ->
         true ->
             car_sensor:read_now(),
             <<"Reading the car now; it takes up to a minute. Ask /car again shortly.">>
+    end.
+
+%% A text chart, so monospace (car_history).
+graph(Days) ->
+    case car:configured() of
+        false -> {reply, setup()};
+        true -> {reply_pre, car_history:chart(Days, erlang:system_time(second))}
+    end.
+
+%% "graph", "graph 7", "chart 7 days": the days to show (2 if not said, 365 at most).
+-spec graph_days(binary()) -> {ok, pos_integer()} | error.
+graph_days(W) ->
+    case re:run(W, "^(?:graph|chart|history)(?:\\s+(\\d{1,3})\\s*(?:d|days?)?)?$",
+                [{capture, all_but_first, binary}]) of
+        {match, []} -> {ok, 2};
+        {match, [N]} -> {ok, min(365, max(1, binary_to_integer(N)))};
+        nomatch -> error
     end.
 
 schedule() ->

@@ -204,3 +204,76 @@ dongle_name_test() ->
 command_passes_other_text_test() ->
     ?assertEqual(pass, car_command:handle(<<"/cart">>, #{})),
     ?assertEqual(pass, car_command:handle(<<"how's the car">>, #{})).
+
+
+graph_days_test() ->
+    ?assertEqual({ok, 2}, car_command:graph_days(<<"graph">>)),
+    ?assertEqual({ok, 7}, car_command:graph_days(<<"graph 7">>)),
+    ?assertEqual({ok, 14}, car_command:graph_days(<<"chart 14 days">>)),
+    ?assertEqual({ok, 1}, car_command:graph_days(<<"graph 0">>)),
+    ?assertEqual(error, car_command:graph_days(<<"graphs">>)).
+
+%%--------------------------------------------------------------------
+%% car_history
+%%--------------------------------------------------------------------
+
+history_round_trip_test() ->
+    Path = filename:join(os:getenv("TMPDIR", "/tmp"),
+                         "car_history_" ++ integer_to_list(erlang:unique_integer([positive])) ++ ".log"),
+    try
+        ok = car_history:record(Path, 100, parked_snap(12.6)),
+        ok = car_history:record(Path, 200, running_snap()),
+        ?assertEqual([{100, 12.6, false}, {200, 14.2, true}], car_history:read(Path))
+    after
+        file:delete(Path)
+    end.
+
+%% A write cut short, or anything else, is skipped.
+history_skips_broken_lines_test() ->
+    ?assertEqual([{1, 11.3, false}], car_history:parse(<<"1,11.30,p\n17631\nx,12.0,p\n2,12.00,q\n">>)).
+
+chart_test() ->
+    Samples = [{I * 600, 12.6 - I * 0.005, false} || I <- lists:seq(0, 287)] ++ [{3000, 14.2, true}],
+    Chart = car_history:render(Samples, 0, 2 * 86400, 12.2),
+    Lines = string:split(Chart, <<"\n">>, all),
+    ?assertEqual(13, length(Lines)),                                     %% 8 rows, axis, dates, 3 of summary
+    ?assert(lists:all(fun(L) -> string:length(L) =< 50 end, Lines)),     %% Telegram Desktop's width
+    ?assertMatch({_, _}, binary:match(Chart, <<"*">>)),
+    ?assertMatch({_, _}, binary:match(Chart, <<"Lowest 11.1">>)),
+    ?assertMatch({_, _}, binary:match(Chart, <<"288 readings parked, 1 running (not shown)">>)).
+
+chart_without_parked_readings_test() ->
+    ?assertMatch(<<"No parked 12V readings in that time (only while running)", _/binary>>,
+                 car_history:render([{10, 14.0, true}], 0, 100, 12.2)).
+
+%% Each row's label is its own voltage, and the threshold is drawn even when
+%% every reading is well over it.
+chart_scale_test() ->
+    Flat = [{I * 600, 12.45, false} || I <- lists:seq(0, 287)],
+    Chart = car_history:render(Flat, 0, 2 * 86400, 12.2),
+    Labels = [L || <<L:5/binary, "|", _/binary>> <- string:split(Chart, <<"\n">>, all)],
+    ?assertEqual(8, length(Labels)),
+    ?assertEqual(length(Labels), length(lists:usort(Labels))),
+    ?assertMatch({_, _}, binary:match(Chart, <<" 12.2|-----">>)),
+    Falling = [{I * 600, 12.6 - I * 0.005, false} || I <- lists:seq(0, 287)],
+    ?assertMatch({_, _}, binary:match(car_history:render(Falling, 0, 2 * 86400, 12.2), <<" 12.2|">>)).
+
+%% "Now" is the newest reading, parked or not.
+chart_now_running_test() ->
+    Chart = car_history:render([{100, 12.5, false}, {200, 14.1, true}], 0, 300, 12.2),
+    ?assertMatch({_, _}, binary:match(Chart, <<"Now    14.10V">>)),
+    ?assertMatch({_, _}, binary:match(Chart, <<" running\n">>)),
+    ?assertMatch({_, _}, binary:match(Chart, <<"Lowest 12.50V">>)).
+
+history_prune_test() ->
+    Path = filename:join(os:getenv("TMPDIR", "/tmp"),
+                         "car_history_" ++ integer_to_list(erlang:unique_integer([positive])) ++ ".log"),
+    try
+        [ok = car_history:record(Path, I, parked_snap(12.5)) || I <- lists:seq(1, 10)],
+        ok = car_history:prune(Path, 1000),
+        ?assertEqual(10, length(car_history:read(Path))),
+        ok = car_history:prune(Path, 100),
+        ?assertEqual(lists:seq(6, 10), [At || {At, _, _} <- car_history:read(Path)])
+    after
+        file:delete(Path)
+    end.

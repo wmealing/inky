@@ -16,6 +16,7 @@
 %% drive's values and fault codes (the ECUs are asleep when parked), the
 %% supported PIDs (read once), and battery_low. Each answer from the dongle
 %% is also a {bt, up} to the tracker, so the car shows in "who's home".
+%% Every reading also goes to car_history, for /car graph.
 %%
 %% Alerts:
 %%   battery_low     12V at or under `low_voltage' (12.2) while parked; clears
@@ -69,6 +70,7 @@ read(State) ->
                     State1 = case car:session(#{supported => maps:get(supported, State)}) of
                                  {ok, Snap} ->
                                      _ = track:observe({bt, car:mac()}, {bt, up}),
+                                     car_history:record(Now, Snap),
                                      absorb(Snap, Now, State);
                                  {error, Why} ->
                                      unreachable(Why, Now, State)
