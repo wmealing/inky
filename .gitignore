@@ -34,3 +34,6 @@ conversations/
 
 # Gleam build output (scripts/gleam-gen.sh writes src/gleam/, which is committed)
 gleam/build/
+
+# Local credentials: never committed, never deployed (RSYNC_EXCLUDES)
+creds/

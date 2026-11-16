@@ -44,7 +44,7 @@ SSH = ssh $(SSH_OPTS) $(NUC)
 endif
 
 RSYNC_EXCLUDES = --exclude _build --exclude data --exclude conversations --exclude logs --exclude log \
-                 --exclude .git --exclude '*.beam' --exclude erl_crash.dump --exclude /gleam/build
+                 --exclude .git --exclude '*.beam' --exclude erl_crash.dump --exclude /gleam/build --exclude /creds
 
 .PHONY: deploy deploy-full stamp sync build status version logs restart stop start test \
         install-netwatch netwatch-logs remote-check remote-console hot \
