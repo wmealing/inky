@@ -1,0 +1,8 @@
+# Inky's Gleam modules. scripts/gleam-gen.sh compiles them to Erlang into
+# src/gleam/, which rebar3, make hot and the NUC build like any other source.
+name = "inky"
+version = "0.1.0"
+target = "erlang"
+
+[dependencies]
+gleam_stdlib = ">= 0.44.0 and < 2.0.0"

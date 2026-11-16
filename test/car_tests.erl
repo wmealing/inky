@@ -69,7 +69,7 @@ value_prefers_engine_test() ->
     P = #{<<"7E8">> => <<16#41, 5, 123>>, <<"7EA">> => <<16#41, 5, 100>>},
     ?assertEqual({ok, <<123>>}, obd:value(P, 5)),
     ?assertEqual({ok, <<100>>}, obd:value(maps:remove(<<"7E8">>, P), 5)),
-    ?assertEqual(error, obd:value(P, 12)).
+    ?assertEqual({error, nil}, obd:value(P, 12)).
 
 decode_test() ->
     ?assertEqual([{rpm, 1726}], obd:decode(16#0C, <<26, 248>>)),

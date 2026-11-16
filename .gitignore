@@ -31,3 +31,6 @@ foo.md
 
 # Query/answer log (conversation_log, relative to the run directory)
 conversations/
+
+# Gleam build output (scripts/gleam-gen.sh writes src/gleam/, which is committed)
+gleam/build/

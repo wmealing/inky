@@ -75,7 +75,7 @@ ecus(S, Known) ->
                                      {ok, P} ->
                                          case obd:value(P, Pid) of
                                              {ok, D} -> maps:merge(Acc, maps:from_list(obd:decode(Pid, D)));
-                                             error -> Acc
+                                             {error, nil} -> Acc
                                          end;
                                      {error, _} -> Acc
                                  end

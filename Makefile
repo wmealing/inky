@@ -44,7 +44,7 @@ SSH = ssh $(SSH_OPTS) $(NUC)
 endif
 
 RSYNC_EXCLUDES = --exclude _build --exclude data --exclude conversations --exclude logs --exclude log \
-                 --exclude .git --exclude '*.beam' --exclude erl_crash.dump
+                 --exclude .git --exclude '*.beam' --exclude erl_crash.dump --exclude /gleam/build
 
 .PHONY: deploy deploy-full stamp sync build status version logs restart stop start test \
         install-netwatch netwatch-logs remote-check remote-console hot \
@@ -206,9 +206,11 @@ remote-console:
 # those, so they start on the new code. No tests, no service restart.
 # FILES=src/x/y.erl loads those whether changed or not; RESTART=no just loads.
 # New sensors and track sources are started too. Deleted modules, config and
-# deps still need a make deploy.
+# deps still need a make deploy. Gleam modules are compiled to Erlang
+# here first (scripts/gleam-gen.sh), so the NUC needs no Gleam.
 RESTART ?= yes
 hot:
+	@scripts/gleam-gen.sh
 	@$(REMOTE_ENV) SRC_DIR=$(SRC_DIR) HOT_RESTART=$(RESTART) scripts/inky-remote.sh hot $(FILES)
 
 # --- Running here instead of on the NUC -------------------------------------
