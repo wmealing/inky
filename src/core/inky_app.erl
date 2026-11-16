@@ -7,9 +7,11 @@
 %% launch_bot/3 without a receiver only registers the token, which every
 %% send needs; the receiver itself is supervised in inky_sup. Loading inky's
 %% modules first brings back any that make hot added since the last deploy:
-%% they aren't in the boot script (see inky_plugins).
+%% they aren't in the boot script (see inky_plugins). crash_log starts
+%% recording supervisor crash reports before anything is supervised.
 start(_StartType, _StartArgs) ->
     inky_plugins:modules(),
+    crash_log:install(),
     {ok, Token} = application:get_env(inky, token),
     ok = pe4kin:launch_bot(inky_telegram:bot(), unicode:characters_to_binary(Token),
                            #{receiver => false}),
@@ -28,4 +30,4 @@ prep_stop(State) ->
     State.
 
 stop(_State) ->
-    ok.
+    crash_log:uninstall().

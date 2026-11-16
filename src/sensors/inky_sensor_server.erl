@@ -26,6 +26,8 @@
                 read_at,            %% monotonic ms of last good reading
                 failures = 0,       %% consecutive failed reads
                 last_error,
+                last_error_at,      %% system time (s) of the last failed read
+                total_failures = 0, %% failed reads since this server started
                 alerts = []}).      %% keys of currently-active alerts
 
 %% --- API ---
@@ -76,6 +78,8 @@ handle_call(info, _From, State) ->
               age_ms => age_ms(State),
               failures => State#state.failures,
               last_error => State#state.last_error,
+              last_error_at => State#state.last_error_at,
+              total_failures => State#state.total_failures,
               alerts => State#state.alerts}, State};
 handle_call(_Request, _From, State) ->
     {reply, ok, State}.
@@ -114,12 +118,19 @@ apply_read(State, {ok, Reading, SensorState}) ->
     check_alerts(S1, Reading);
 apply_read(State, {error, Reason}) ->
     Failures = State#state.failures + 1,
+    %% The start of a streak goes to crash_log, for /crashes.
+    case Failures of
+        1 -> crash_log:record(<<"read_failed">>, inky_sensor_sup, State#state.mod, Reason);
+        _ -> ok
+    end,
     case Failures rem ?FAILURE_LOG_EVERY of
         1 -> io:format("SENSOR ~s: read failed (~p consecutive): ~p~n",
                        [State#state.name, Failures, Reason]);
         _ -> ok
     end,
-    State#state{failures = Failures, last_error = Reason};
+    State#state{failures = Failures, last_error = Reason,
+                last_error_at = erlang:system_time(second),
+                total_failures = State#state.total_failures + 1};
 apply_read(State, Other) ->
     apply_read(State, {error, {bad_read_return, Other}}).
 

@@ -2,7 +2,7 @@
 
 %% The one way inky sends to Telegram.
 %%
-%%   send(ChatId, Text)       a plain message
+%%   send(ChatId, Text)       a plain message, split under Telegram's cap
 %%   send_pre(ChatId, Text)   monospace (<pre>), split under Telegram's cap
 %%   owner()                  the chat that unprompted messages go to
 %%   send_keyboard(ChatId, Text, Rows)
@@ -17,6 +17,8 @@
 %%   edit_text(ChatId, MessageId, Text)
 %%                            a message updated in place (progress)
 %%   typing(ChatId)           "typing..." in the chat for a few seconds
+%%   send_photo(ChatId, Png, Caption)
+%%                            a PNG, with a caption under it
 %%
 %% Sends never raise: a failure is logged and returned as {error, _}, so a
 %% flaky network can't crash whatever was replying. Unprompted messages go
@@ -31,12 +33,13 @@
 
 -export([bot/0, owner/0, send/2, send_pre/2]).
 -export([send_keyboard/3, edit_keyboard/3, answer_callback/2, send_force_reply/2]).
--export([send_status/2, edit_text/3, typing/1]).
+-export([send_status/2, edit_text/3, typing/1, send_photo/3]).
 -ifdef(TEST).
 -export([pre_parts/1, html_escape/1, markup/1, connection_lost/1]).
 -endif.
 
-%% Telegram's cap is 4096 characters a message; leave room for the tags.
+%% Telegram's cap is 4096 characters a message (longer is refused outright,
+%% "message is too long"); leave room for the tags.
 -define(PRE_MAX, 4000).
 %% Where unprompted messages went before `owner_chat_id' was a setting.
 -define(DEFAULT_OWNER, 118403883).
@@ -52,14 +55,20 @@ owner() ->
 
 -spec send(integer(), unicode:chardata()) -> ok | {error, term()}.
 send(ChatId, Text) ->
-    deliver(#{chat_id => ChatId, text => unicode:characters_to_binary(Text)}).
+    deliver_parts(pre_parts(unicode:characters_to_binary(Text)),
+                  fun(Part) -> #{chat_id => ChatId, text => Part} end).
 
 -spec send_pre(integer(), unicode:chardata()) -> ok | {error, term()}.
 send_pre(ChatId, Text) ->
-    Parts = pre_parts(html_escape(unicode:characters_to_binary(Text))),
+    deliver_parts(pre_parts(html_escape(unicode:characters_to_binary(Text))),
+                  fun(Part) -> #{chat_id => ChatId, parse_mode => <<"HTML">>,
+                                 text => <<"<pre>", Part/binary, "</pre>">>}
+                  end).
+
+%% Every part is sent, in order; the first failure is the answer.
+deliver_parts(Parts, Msg) ->
     lists:foldl(fun(Part, Acc) ->
-                        R = deliver(#{chat_id => ChatId, parse_mode => <<"HTML">>,
-                                      text => <<"<pre>", Part/binary, "</pre>">>}),
+                        R = deliver(Msg(Part)),
                         case Acc of ok -> R; _ -> Acc end
                 end, ok, Parts).
 
@@ -112,6 +121,16 @@ edit_text(ChatId, MessageId, Text) ->
 typing(ChatId) ->
     api(<<"sendChatAction">>, #{chat_id => ChatId, action => <<"typing">>}).
 
+%% Telegram caps a caption at 1024 characters.
+-spec send_photo(integer(), binary(), unicode:chardata()) -> ok | {error, term()}.
+send_photo(ChatId, Png, Caption) ->
+    api(<<"sendPhoto">>,
+        {multipart, [{<<"chat_id">>, integer_to_binary(ChatId)},
+                     {<<"caption">>, string:slice(unicode:characters_to_binary(Caption), 0, 1024)},
+                     {<<"photo">>, Png,
+                      {<<"form-data">>, [{<<"name">>, <<"photo">>}, {<<"filename">>, <<"chart.png">>}]},
+                      [{<<"content-type">>, <<"image/png">>}]}]}).
+
 markup(Rows) ->
     #{inline_keyboard => [[#{text => unicode:characters_to_binary(Label), callback_data => Data}
                            || {Label, Data} <- Row] || Row <- Rows]}.
@@ -139,8 +158,13 @@ request(Method, Payload) ->
             Result
     end.
 
+%% Payload is a map for JSON, or {multipart, Parts} as pe4kin_http takes it.
 call(Method, Payload) ->
-    try pe4kin:api_call(bot(), Method, {json, Payload})
+    Body = case Payload of
+               {multipart, _} -> Payload;
+               _ -> {json, Payload}
+           end,
+    try pe4kin:api_call(bot(), Method, Body)
     catch Class:Reason -> {error, crashed, {Class, Reason}}
     end.
 

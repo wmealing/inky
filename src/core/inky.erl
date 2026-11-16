@@ -157,7 +157,8 @@ notice(Id, ChatId, Text) ->
 %% left to the model: small models drop tool calls).
 %%
 %% A handler is fun(Text, Ctx) -> {reply, Text} | {reply_pre, Text}
-%% | {reply_keyboard, Text, Rows} | {reply_private, Text} | pass,
+%% | {reply_keyboard, Text, Rows} | {reply_private, Text}
+%% | {reply_photo, Png, Caption} | pass,
 %% reply_private being sent like reply, but logged with neither the question
 %% nor the answer (a private memory: conversation_log is plain files),
 %% where Ctx is #{chat := ChatId, user := Username, reply_to := Text | undefined},
@@ -177,6 +178,7 @@ routes() ->
      {<<"/hub">>, fun cast_command:handle/2},
      {<<"/grill">>, fun igrill_command:handle/2},
      {<<"/car">>, fun car_command:handle/2},
+     {<<"/crashes">>, fun crash_command:handle/2},
      {<<"/plug">>, fun tuya_command:handle/2},                 %% also "turn off the <plug>"
      {<<"track_chat">>, fun(T, #{user := U}) -> track_chat:handle(T, U) end},  %% "graviton belongs to athene"
      {<<"run">>, fun run_command/2}].   %% "run date -u", so the model can't invent output
@@ -192,6 +194,7 @@ route(Text, #{chat := ChatId, user := User} = Ctx) ->
                     {reply, R} -> inky_telegram:send(ChatId, R), {Text, R};
                     {reply_pre, R} -> inky_telegram:send_pre(ChatId, R), {Text, R};
                     {reply_keyboard, R, Rows} -> inky_telegram:send_keyboard(ChatId, R, Rows), {Text, R};
+                    {reply_photo, Png, R} -> inky_telegram:send_photo(ChatId, Png, R), {Text, R};
                     {reply_private, R} ->
                         inky_telegram:send(ChatId, R),
                         {?PRIVATE_LOGGED, ?PRIVATE_LOGGED}

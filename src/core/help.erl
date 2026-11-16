@@ -49,6 +49,7 @@ command_lines() ->
      <<"/tv -- the Sony TV: status, setup, on/off, volume, inputs, apps">>,
      <<"/hub -- the Nest Hub: status, setup, say something, volume, play a link">>,
      <<"/car -- the car: 12V battery, last drive, fault codes; /car now, /car graph, /car setup">>,
+     <<"/crashes -- how often my processes crashed, as a picture; /crashes 7 for a week">>,
      <<"/plug -- the smart plugs: status and power draw, /plug <name> on|off "
        "(or \"turn off the <name>\")">>,
      <<"/grill -- the iGrill thermometer: status, setup, set a probe's target (/grill 63)">>,
