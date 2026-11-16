@@ -3,16 +3,20 @@
 # src/gleam/ (src/gleam/stdlib/ for the stdlib), which is then built like any
 # other source: by rebar3, by make hot on the NUC's own compiler, by the NUC's
 # release build. The output is committed, so only the machine editing .gleam
-# files needs Gleam; without it this does nothing (the NUC, via rebar3's
-# pre_hook).
+# files needs Gleam.
+#
+# It regenerates only in a git checkout with Gleam installed. Anywhere else
+# it builds what's committed: ~/inky on the NUC (deploys rsync without .git)
+# has Gleam too, but regenerating there would fetch the stdlib from Hex over
+# its flaky Wi-Fi during a deploy, and with its own Gleam version.
 #
 # Only files whose contents changed are rewritten, so rebar3 doesn't
 # recompile the rest. Run from the repo root (rebar3's hooks do).
 set -e
 
-if ! command -v gleam >/dev/null 2>&1; then
+if [ ! -d .git ] || ! command -v gleam >/dev/null 2>&1; then
     [ -d src/gleam ] && exit 0
-    echo "gleam-gen: gleam isn't installed and src/gleam/ is missing" >&2
+    echo "gleam-gen: src/gleam/ is missing, and this isn't a git checkout with gleam installed" >&2
     exit 1
 fi
 
