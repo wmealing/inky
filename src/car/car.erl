@@ -111,6 +111,6 @@ ask(S, Cmd) ->
 
 ask(S, Cmd, Timeout) ->
     case elm327:command(S, Cmd, Timeout) of
-        {ok, Reply} -> elm327:parse(Reply);
+        {ok, Reply} -> elm327_reply:parse(Reply);
         {error, _} = Err -> Err
     end.

@@ -7,34 +7,40 @@
 %%--------------------------------------------------------------------
 
 single_frame_test() ->
-    ?assertEqual({ok, #{<<"7E8">> => <<16#41, 16#0C, 16#1A, 16#F8>>}}, elm327:parse(<<"7E8 04 41 0C 1A F8">>)).
+    ?assertEqual({ok, #{<<"7E8">> => <<16#41, 16#0C, 16#1A, 16#F8>>}}, elm327_reply:parse(<<"7E8 04 41 0C 1A F8">>)).
 
 padding_is_dropped_test() ->
-    ?assertEqual({ok, #{<<"7E8">> => <<16#41, 16#0D, 16#2A>>}}, elm327:parse(<<"7E8 03 41 0D 2A AA AA AA AA">>)).
+    ?assertEqual({ok, #{<<"7E8">> => <<16#41, 16#0D, 16#2A>>}}, elm327_reply:parse(<<"7E8 03 41 0D 2A AA AA AA AA">>)).
 
 two_ecus_test() ->
-    {ok, P} = elm327:parse(<<"SEARCHING...\r7E8 06 41 00 98 3B A0 13\r7EA 06 41 00 80 00 00 00\r">>),
+    {ok, P} = elm327_reply:parse(<<"SEARCHING...\r7E8 06 41 00 98 3B A0 13\r7EA 06 41 00 80 00 00 00\r">>),
     ?assertEqual([<<"7E8">>, <<"7EA">>], lists:sort(maps:keys(P))).
+
+%% "\r\n" is a single grapheme to Gleam's string functions; it must still
+%% split.
+crlf_lines_test() ->
+    {ok, P} = elm327_reply:parse(<<"7E8 03 41 0D 2A\r\n7EA 03 41 0D 2B">>),
+    ?assertEqual(#{<<"7E8">> => <<16#41, 16#0D, 16#2A>>, <<"7EA">> => <<16#41, 16#0D, 16#2B>>}, P).
 
 %% A VIN-style reply: a first frame of 20 bytes, then two consecutive ones.
 multi_frame_test() ->
     {ok, #{<<"7E8">> := Payload}} =
-        elm327:parse(<<"7E8 10 14 49 02 01 4A 54 4D\r7E8 21 41 42 43 44 45 46 47\r7E8 22 48 49 4A 4B 4C 4D 4E">>),
+        elm327_reply:parse(<<"7E8 10 14 49 02 01 4A 54 4D\r7E8 21 41 42 43 44 45 46 47\r7E8 22 48 49 4A 4B 4C 4D 4E">>),
     ?assertEqual(20, byte_size(Payload)),
     ?assertEqual(<<16#49, 2, 1, "JTMABCDEFGHIJKLMN">>, Payload).
 
 no_spaces_test() ->
-    ?assertEqual({ok, #{<<"7E8">> => <<16#41, 16#0D, 16#2A>>}}, elm327:parse(<<"7E803410D2A">>)).
+    ?assertEqual({ok, #{<<"7E8">> => <<16#41, 16#0D, 16#2A>>}}, elm327_reply:parse(<<"7E803410D2A">>)).
 
 header_29_bit_test() ->
-    ?assertEqual({ok, #{<<"18DAF110">> => <<16#41, 16#0D, 16#2A>>}}, elm327:parse(<<"18 DA F1 10 03 41 0D 2A">>)).
+    ?assertEqual({ok, #{<<"18DAF110">> => <<16#41, 16#0D, 16#2A>>}}, elm327_reply:parse(<<"18 DA F1 10 03 41 0D 2A">>)).
 
 errors_test() ->
-    ?assertEqual({error, no_data}, elm327:parse(<<"NO DATA">>)),
-    ?assertEqual({error, unable_to_connect}, elm327:parse(<<"SEARCHING...\rUNABLE TO CONNECT">>)),
-    ?assertEqual({error, can_error}, elm327:parse(<<"CAN ERROR">>)),
-    ?assertEqual({error, unknown_command}, elm327:parse(<<"?">>)),
-    ?assertMatch({error, {unparsed, _}}, elm327:parse(<<"7E8 ZZ 41">>)).
+    ?assertEqual({error, no_data}, elm327_reply:parse(<<"NO DATA">>)),
+    ?assertEqual({error, unable_to_connect}, elm327_reply:parse(<<"SEARCHING...\rUNABLE TO CONNECT">>)),
+    ?assertEqual({error, can_error}, elm327_reply:parse(<<"CAN ERROR">>)),
+    ?assertEqual({error, unknown_command}, elm327_reply:parse(<<"?">>)),
+    ?assertMatch({error, {unparsed, _}}, elm327_reply:parse(<<"7E8 ZZ 41">>)).
 
 voltage_test() ->
     ?assertEqual({ok, 12.4}, elm327:voltage(<<"12.4V">>)),
@@ -60,9 +66,9 @@ request_test() ->
     ?assertEqual(<<"01A6">>, obd:request(16#A6)).
 
 supported_test() ->
-    {ok, P} = elm327:parse(<<"7E8 06 41 00 88 18 00 03\r7EA 06 41 00 80 00 00 00">>),
+    {ok, P} = elm327_reply:parse(<<"7E8 06 41 00 88 18 00 03\r7EA 06 41 00 80 00 00 00">>),
     ?assertEqual({[1, 5, 12, 13, 31], true}, obd:supported(P, 0)),
-    {ok, P2} = elm327:parse(<<"7E8 06 41 40 44 00 00 20">>),
+    {ok, P2} = elm327_reply:parse(<<"7E8 06 41 40 44 00 00 20">>),
     ?assertEqual({[16#42, 16#46, 16#5B], false}, obd:supported(P2, 16#40)).
 
 value_prefers_engine_test() ->
@@ -88,9 +94,9 @@ dtc_test() ->
     ?assertEqual(<<"P0A80">>, obd:dtc(<<10, 128>>)).
 
 dtcs_test() ->
-    {ok, P} = elm327:parse(<<"7E8 06 43 02 04 20 01 71\r7EA 04 43 01 0A 80">>),
+    {ok, P} = elm327_reply:parse(<<"7E8 06 43 02 04 20 01 71\r7EA 04 43 01 0A 80">>),
     ?assertEqual([<<"P0171">>, <<"P0420">>, <<"P0A80">>], obd:dtcs(P, 3)),
-    {ok, None} = elm327:parse(<<"7E8 02 47 00">>),
+    {ok, None} = elm327_reply:parse(<<"7E8 02 47 00">>),
     ?assertEqual([], obd:dtcs(None, 7)).
 
 %%--------------------------------------------------------------------

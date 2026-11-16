@@ -1,5 +1,5 @@
 //// OBD-II service 01 (current data), 03 (stored fault codes) and 07 (pending
-//// ones): building requests and decoding what elm327:parse/1 hands back.
+//// ones): building requests and decoding what elm327_reply:parse/1 hands back.
 //// Pure; car does the talking.
 ////
 //// The PIDs read, by number:
@@ -24,7 +24,7 @@ import gleam/list
 import gleam/pair
 import gleam/string
 
-/// elm327:parse/1's result: each ECU's reply, by its CAN header.
+/// elm327_reply:parse/1's result: each ECU's reply, by its CAN header.
 pub type Parsed =
   Dict(String, BitArray)
 

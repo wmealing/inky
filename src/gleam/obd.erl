@@ -3,7 +3,7 @@
 -export([wanted/0, request/1, supported/2, value/2, decode/2, dtc/1, dtcs/2]).
 -export_type([reading/0]).
 -moduledoc(~" OBD-II service 01 (current data), 03 (stored fault codes) and 07 (pending
- ones): building requests and decoding what elm327:parse/1 hands back.
+ ones): building requests and decoding what elm327_reply:parse/1 hands back.
  Pure; car does the talking.
 
  The PIDs read, by number:
@@ -178,10 +178,10 @@ dtc(Code) ->
                 function => ~"dtc",
                 line => 139,
                 value => _value,
-                start => 4122,
-                'end' => 4173,
-                pattern_start => 4133,
-                pattern_end => 4166
+                start => 4134,
+                'end' => 4185,
+                pattern_start => 4145,
+                pattern_end => 4178
             })
     end.
 

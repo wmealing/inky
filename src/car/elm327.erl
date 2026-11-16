@@ -10,15 +10,12 @@
 %% from a command that timed out, so a late reply isn't taken for the next
 %% one's. Any stream socket works, which is how the tests fake an adapter.
 %%
-%% parse/1 turns an OBD reply into #{Header => Payload}: one entry per ECU
-%% that answered (7E8 the engine, 7EA the hybrid system...), CAN frames
-%% reassembled (ISO 15765-2 single, first and consecutive frames) and the
-%% padding dropped. Headers on (ATH1) so replies can be told apart, 11-bit
-%% (7E8) or 29-bit (18DAF110).
+%% Reading an OBD reply into #{Header => Payload} is elm327_reply's
+%% (gleam/src/elm327_reply.gleam).
 
 -export([open/1, close/1, command/2, command/3, setup/2]).
 %% Pure, for tests.
--export([parse/1, clean/1, voltage/1, bdaddr/2]).
+-export([clean/1, voltage/1, bdaddr/2]).
 
 -define(AF_BLUETOOTH, 31).
 -define(BTPROTO_RFCOMM, 3).
@@ -139,60 +136,4 @@ voltage(Reply) ->
                  end};
         nomatch ->
             {error, {unparsed, Reply}}
-    end.
-
--spec parse(binary()) -> {ok, #{binary() => binary()}} | {error, term()}.
-parse(Reply) ->
-    Lines = [L || L <- binary:split(Reply, [<<"\r">>, <<"\n">>], [global]),
-                  L =/= <<>>, not progress(L)],
-    case [E || L <- Lines, E <- [reply_error(L)], E =/= none] of
-        [Err | _] -> {error, Err};
-        [] -> frames(Lines, #{})
-    end.
-
-progress(L) ->
-    lists:member(string:trim(L), [<<"SEARCHING...">>, <<"BUS INIT...">>, <<"OK">>]).
-
-reply_error(L) ->
-    T = string:trim(L),
-    case T of
-        <<"?">> -> unknown_command;
-        _ ->
-            Known = [{<<"NO DATA">>, no_data}, {<<"UNABLE TO CONNECT">>, unable_to_connect},
-                     {<<"CAN ERROR">>, can_error}, {<<"BUS ERROR">>, bus_error},
-                     {<<"BUFFER FULL">>, buffer_full}, {<<"STOPPED">>, stopped}],
-            case [E || {S, E} <- Known, binary:match(T, S) =/= nomatch] of
-                [E | _] -> E;
-                [] -> none
-            end
-    end.
-
-%% Each line is a header and a CAN frame. An odd number of hex digits means
-%% an 11-bit header (three digits), even a 29-bit one (eight).
-frames([], Acc) ->
-    {ok, maps:map(fun(_, {Len, Data}) -> binary:part(Data, 0, min(Len, byte_size(Data))) end,
-                  maps:filter(fun(_, {Len, _}) -> is_integer(Len) end, Acc))};
-frames([Line | Rest], Acc) ->
-    Hex = binary:replace(string:trim(Line), <<" ">>, <<>>, [global]),
-    HLen = case byte_size(Hex) rem 2 of 1 -> 3; 0 -> 8 end,
-    case byte_size(Hex) > HLen andalso hex(binary:part(Hex, HLen, byte_size(Hex) - HLen)) of
-        {ok, Frame} -> frames(Rest, frame(binary:part(Hex, 0, HLen), Frame, Acc));
-        _ -> {error, {unparsed, Line}}
-    end.
-
-frame(H, <<0:4, Len:4, Data/binary>>, Acc) ->
-    Acc#{H => {Len, Data}};
-frame(H, <<1:4, Len:12, Data/binary>>, Acc) ->
-    Acc#{H => {Len, Data}};
-frame(H, <<2:4, _Seq:4, Data/binary>>, Acc) ->
-    case Acc of
-        #{H := {Len, Sofar}} -> Acc#{H => {Len, <<Sofar/binary, Data/binary>>}};
-        _ -> Acc
-    end;
-frame(_H, _Frame, Acc) ->
-    Acc.
-
-hex(Hex) ->
-    try {ok, binary:decode_hex(Hex)}
-    catch error:badarg -> error
     end.
