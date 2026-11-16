@@ -21,6 +21,11 @@
 %% A timer re-infers every device every ?TICK_MS, because some changes are
 %% caused by nothing arriving: a BLE report going stale, away_grace expiring.
 %%
+%% Every ?PRUNE_MS it forgets the unnamed discovered devices nobody owns that
+%% haven't been seen for forget_unnamed_after_d (track:stale_unnamed/4), with
+%% their evidence, so /devices doesn't fill with Bluetooth addresses that
+%% passed by once. One heard again is discovered again.
+%%
 %% observe/3 is a cast. Sources must never block on inference or disk.
 
 -behaviour(gen_server).
@@ -33,6 +38,7 @@
 -define(EVIDENCE, track_evidence).
 -define(RAW_LOG, track_raw).
 -define(TICK_MS, 15000).
+-define(PRUNE_MS, 3600000).
 %% last_seen alone changes on every report; persist it at most this often.
 -define(LAST_SEEN_PERSIST_S, 60).
 %% Distinct unknown identifiers remembered for the sensor, so a busy BLE
@@ -86,6 +92,8 @@ init([]) ->
     seed_prior(),
     RawLog = open_raw_log(),
     erlang:send_after(?TICK_MS, self(), tick),
+    %% Not at once: evidence is still arriving after a restart.
+    erlang:send_after(?TICK_MS * 4, self(), prune),
     {ok, #state{raw_log = RawLog}}.
 
 handle_call(stats, _From, S) ->
@@ -132,6 +140,10 @@ handle_info(tick, S) ->
     S1 = lists:foldl(fun(#track_device{id = Dev}, Acc) -> reinfer(Dev, tick, Now, Acc) end,
                      S, track_store:devices()),
     {noreply, S1};
+handle_info(prune, S) ->
+    erlang:send_after(?PRUNE_MS, self(), prune),
+    prune(erlang:system_time(second)),
+    {noreply, S};
 handle_info(_Info, S) ->
     {noreply, S}.
 
@@ -241,6 +253,41 @@ publish_discovered(Dev, Kind) ->
     Members = try pg:get_members(track, track_events) catch _:_ -> [] end,
     [Pid ! {track, {device, Dev}, {discovered, Kind}} || Pid <- Members],
     ok.
+
+%%--------------------------------------------------------------------
+%% Forgetting unnamed devices
+%%--------------------------------------------------------------------
+
+prune(Now) ->
+    case track:discovery() of
+        #{forget_unnamed_after_s := After} when is_integer(After) ->
+            [forget_stale(D, Seen, Now)
+             || #track_device{id = Id} = D <- track_store:devices(),
+                Seen <- [seen(Id)],
+                track:stale_unnamed(D, Seen, Now, After)],
+            ok;
+        _ ->
+            ok
+    end.
+
+seen(Dev) ->
+    case track_store:presence(Dev) of
+        #track_presence{} = P -> track:last_seen(P);
+        undefined -> undefined
+    end.
+
+forget_stale(#track_device{id = Dev}, Seen, Now) ->
+    case track_store:forget(Dev) of
+        ok ->
+            ets:match_delete(?EVIDENCE, {{Dev, '_'}, '_', '_'}),
+            io:format("TRACK: forgot unnamed ~s, last seen ~s~n",
+                      [track:label(Dev), case Seen of
+                                             undefined -> "never";
+                                             T -> [inky_fmt:duration(Now - T), " ago"]
+                                         end]);
+        Err ->
+            io:format("TRACK: forgetting ~s failed: ~p~n", [track:label(Dev), Err])
+    end.
 
 %%--------------------------------------------------------------------
 %% Evidence

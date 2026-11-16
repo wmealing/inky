@@ -5,7 +5,8 @@
 %%
 %% where_is answers "who's home?" by owner and folds devices nobody owns
 %% into a count; this is the inventory: one row per device with its owner,
-%% address and when it was last seen, online ones first. Sent as-is in a
+%% address and when it was last seen: the ones online now, then a gap and
+%% the older ones, each group newest first. Sent as-is in a
 %% monospace block (preformatted) so the columns line up.
 %%
 %% Telegram wraps a monospace line wider than about 52 characters (Telegram
@@ -99,26 +100,33 @@ row(#track_device{id = Id, name = Name, subject = Sub, meta = Meta}, P, Owners) 
       online => case P of #track_presence{macro = home, confidence = high} -> true; _ -> false end,
       seen => Seen}.
 
-%% The table text: a header line, online devices first, then by most
-%% recently seen.
+%% The table text: a header line, the devices online now, a blank line,
+%% then the rest; each group most recently seen first, never-seen last.
 -spec table([map()], integer()) -> binary().
 table([], _Now) ->
     <<"No devices are being tracked yet.">>;
 table(Rows, Now) ->
-    Sorted = lists:sort(fun(A, B) -> key(A) =< key(B) end, Rows),
-    Body = [[text(N), text(O), text(I), seen(R, Now)]
-            || #{name := N, owner := O, ip := I} = R <- Sorted],
+    {On, Off} = lists:partition(fun(#{online := O}) -> O end, Rows),
+    Cells = fun(Group) ->
+                    [[text(N), text(O), text(I), seen(R, Now)]
+                     || #{name := N, owner := O, ip := I} = R
+                            <- lists:sort(fun(A, B) -> key(A) =< key(B) end, Group)]
+            end,
+    Groups = [G || G <- [Cells(On), Cells(Off)], G =/= []],
+    Body = lists:append(Groups),
     Header = [<<"Device">>, <<"Owner">>, <<"IP">>, <<"Seen">>],
     [NameW0 | Others] = [lists:max([string:length(C) || C <- Col])
                          || Col <- transpose([Header | Body])],
     %% The name column gets whatever the others leave, down to 10.
     NameW = max(10, min(NameW0, ?MAX_WIDTH - lists:sum(Others) - length(Others) * length(?GAP))),
     Widths = [NameW | Others],
-    Online = length([R || #{online := true} = R <- Rows]),
+    Online = length(On),
+    Line = fun([Name | Rest]) -> line([fit(Name, NameW) | Rest], Widths) end,
     %% Character data, not an iolist: a cut name holds U+2026 as a code point.
     unicode:characters_to_binary(
       [integer_to_list(length(Rows)), " devices, ", integer_to_list(Online), " online now.\n\n",
-       lists:join("\n", [line([fit(Name, NameW) | Rest], Widths) || [Name | Rest] <- [Header | Body]])]).
+       Line(Header), "\n",
+       lists:join("\n\n", [lists:join("\n", [Line(R) || R <- G]) || G <- Groups])]).
 
 line(Cells, Widths) ->
     string:trim(lists:join(?GAP, [string:pad(C, W) || {C, W} <- lists:zip(Cells, Widths)]),
@@ -131,10 +139,9 @@ fit(Text, Width) ->
         false -> [string:slice(Text, 0, Width - 1), <<"\x{2026}"/utf8>>]
     end.
 
-%% Online first, then most recently seen, never-seen last.
-key(#{online := true, name := N}) -> {0, 0, text(N)};
-key(#{seen := undefined, name := N}) -> {2, 0, text(N)};
-key(#{seen := S, name := N}) -> {1, -S, text(N)}.
+%% Within a group: most recently seen first, never-seen last.
+key(#{seen := undefined, name := N}) -> {1, 0, text(N)};
+key(#{seen := S, name := N}) -> {0, -S, text(N)}.
 
 seen(#{online := true}, _Now) -> <<"now">>;
 seen(#{seen := undefined}, _Now) -> <<"never">>;

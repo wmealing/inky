@@ -15,6 +15,7 @@
 
 -export([address/1, probe_online/2]).
 -export([observe/2, observe/3, where/0, forget/1, last_seen/1, label/1, private_mac/1,
+         stale_unnamed/4,
          cfg/1, cfg/2, timing/0, data_dir/0, discovery/0,
          norm_ident/1, validate_ident/1, validate_obs/1,
          subject_status/1]).
@@ -118,6 +119,22 @@ label({ha, E}) -> E;
 label({owntracks, U, D}) -> <<"owntracks:", U/binary, "/", D/binary>>;
 label(Other) -> iolist_to_binary(io_lib:format("~p", [Other])).
 
+%% Should a device be forgotten for going unseen? Only a discovered one
+%% nobody owns that still goes by its identifier (no hostname, no Bluetooth
+%% name, never named in chat): "bt:00:1d:a5:..." is noise once it's gone,
+%% while a named or owned device is someone's. Seen is track:last_seen/1
+%% (undefined: never seen, so it counts from first_seen).
+-spec stale_unnamed(#track_device{}, integer() | undefined, integer(), pos_integer()) -> boolean().
+stale_unnamed(#track_device{origin = discovered, subject = undefined, id = Id, name = Name,
+                            meta = Meta}, Seen, Now, After) ->
+    Since = case Seen of
+                undefined -> maps:get(first_seen, Meta, Now);
+                T -> T
+            end,
+    Name =:= label(Id) andalso Now - Since >= After;
+stale_unnamed(_, _, _, _) ->
+    false.
+
 %% The persisted last_seen is deliberately written at most once a minute
 %% (track_engine:maybe_persist/2), so for display take the newest live
 %% evidence too.
@@ -165,13 +182,22 @@ timing() ->
 %% Bluetooth scans (track_bt only discovers stable addresses); off for BLE
 %% (ESPresense), where phones rotate their addresses every few minutes and
 %% every rotation would become a new "device". {discover, false} turns it off entirely.
--spec discovery() -> #{sources := [atom()], max_devices := pos_integer()}.
+%% forget_unnamed_after_s is how long an unnamed discovered device may go
+%% unseen before track_engine forgets it (stale_unnamed/4); undefined keeps
+%% them. Set in days, {forget_unnamed_after_d, 7}, false to keep them.
+-spec discovery() -> #{sources := [atom()], max_devices := non_neg_integer(),
+                       forget_unnamed_after_s := pos_integer() | undefined}.
 discovery() ->
     case cfg(discover, []) of
-        false -> #{sources => [], max_devices => 0};
+        false -> #{sources => [], max_devices => 0, forget_unnamed_after_s => undefined};
         Props when is_list(Props) ->
             #{sources => proplists:get_value(sources, Props, [lan, erl, bt]),
-              max_devices => proplists:get_value(max_devices, Props, 500)}
+              max_devices => proplists:get_value(max_devices, Props, 500),
+              forget_unnamed_after_s =>
+                  case proplists:get_value(forget_unnamed_after_d, Props, 7) of
+                      D when is_number(D), D > 0 -> round(D * 86400);
+                      _ -> undefined
+                  end}
     end.
 
 %% Relative to the run directory, never priv/ -- same rule as memory_store.

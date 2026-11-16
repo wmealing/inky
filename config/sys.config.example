@@ -189,8 +189,11 @@
 	   %% addresses, and each rotation would become a new device. (bt
 	   %% only ever discovers stable addresses, so it is on.)
 	   %% {discover, false} turns discovery off. Forget a discovered device
-	   %% with track:forget(Id).
-	   {discover, [{sources, [lan, erl, bt]}, {max_devices, 500}]},
+	   %% with track:forget(Id). Unnamed ones nobody owns (still listed by
+	   %% their address) are forgotten after forget_unnamed_after_d days
+	   %% unseen; false keeps them.
+	   {discover, [{sources, [lan, erl, bt]}, {max_devices, 500},
+	               {forget_unnamed_after_d, 7}]},
 	   %% Erlang-message input (track_inbox); always on.
 	   {erl, [{pg_group, track_inputs}]},
 

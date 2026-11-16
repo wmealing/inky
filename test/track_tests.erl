@@ -4,6 +4,7 @@
 %% and track_engine.
 
 -include_lib("eunit/include/eunit.hrl").
+-include("track.hrl").
 
 norm_ident_test() ->
     ?assertEqual({mac, <<"aa:bb:cc:dd:ee:ff">>}, track:norm_ident({mac, "AA-BB-CC-DD-EE-FF"})),
@@ -69,6 +70,27 @@ subnet_test() ->
     ?assertEqual({192, 168, 1, 1}, hd(Hosts)),
     ?assertEqual({192, 168, 1, 254}, lists:last(Hosts)),
     ?assertEqual(2, length(track_lan:subnet_hosts({{10, 0, 0, 0}, 30}))).
+
+%% Only unnamed, unowned, discovered devices are forgotten for going unseen.
+stale_unnamed_test() ->
+    Now = 1800000000,
+    Week = 7 * 86400,
+    Bt = #track_device{id = {bt, <<"00:1d:a5:01:02:03">>}, name = <<"bt:00:1d:a5:01:02:03">>,
+                       origin = discovered, meta = #{first_seen => Now - 30 * 86400}},
+    ?assert(track:stale_unnamed(Bt, Now - Week, Now, Week)),
+    ?assertNot(track:stale_unnamed(Bt, Now - Week + 60, Now, Week)),
+    %% Never seen: counts from discovery.
+    ?assert(track:stale_unnamed(Bt, undefined, Now, Week)),
+    ?assertNot(track:stale_unnamed(Bt#track_device{meta = #{first_seen => Now - 60}},
+                                   undefined, Now, Week)),
+    %% A MAC on the LAN with no hostname is unnamed too.
+    Lan = #track_device{id = {mac, <<"ea:8c:31:87:00:01">>}, name = <<"ea:8c:31:87:00:01">>,
+                        origin = discovered},
+    ?assert(track:stale_unnamed(Lan, Now - Week, Now, Week)),
+    %% Named, owned or configured: kept.
+    ?assertNot(track:stale_unnamed(Bt#track_device{name = <<"Tile">>}, Now - Week, Now, Week)),
+    ?assertNot(track:stale_unnamed(Bt#track_device{subject = wade}, Now - Week, Now, Week)),
+    ?assertNot(track:stale_unnamed(Bt#track_device{origin = config}, Now - Week, Now, Week)).
 
 label_test() ->
     ?assertEqual(<<"wade_phone">>, track:label(wade_phone)),

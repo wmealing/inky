@@ -13,10 +13,11 @@ table_test() ->
                            row(<<"Graviton">>, <<"Wade">>, true, ?NOW),
                            row(<<"Ghost">>, <<"-">>, false, undefined),
                            row(<<"Mac">>, <<"Wade">>, false, ?NOW - 600)], ?NOW),
-    [Summary, <<>>, Header | Lines] = binary:split(T, <<"\n">>, [global]),
+    [Summary, <<>>, Header, Online, <<>> | Lines0] = binary:split(T, <<"\n">>, [global]),
     ?assertEqual(<<"4 devices, 1 online now.">>, Summary),
     ?assertMatch(<<"Device ", _/binary>>, Header),
-    %% Online first, then most recently seen, never-seen last.
+    %% Online, a gap, then most recently seen, never-seen last.
+    Lines = [Online | Lines0],
     ?assertEqual([<<"Graviton">>, <<"Mac">>, <<"Old">>, <<"Ghost">>],
                  [hd(binary:split(L, <<" ">>)) || L <- Lines]),
     ?assertEqual([<<"now">>, <<"10m">>, <<"3d 2h">>, <<"never">>],
@@ -32,6 +33,15 @@ fits_telegram_test() ->
     Lines = binary:split(T, <<"\n">>, [global]),
     ?assert(lists:max([string:length(L) || L <- Lines]) =< 50),
     ?assertMatch({match, _}, re:run(T, <<"Nest-Doorbell-Battery-\x{2026}"/utf8>>, [unicode])).
+
+%% Online devices are ordered by last seen too; no gap without older ones.
+online_only_test() ->
+    T = device_tool:table([row(<<"Beta">>, <<"-">>, true, ?NOW - 30),
+                           row(<<"Alpha">>, <<"-">>, true, ?NOW - 60),
+                           row(<<"Gamma">>, <<"-">>, true, ?NOW)], ?NOW),
+    [_, <<>>, _ | Lines] = binary:split(T, <<"\n">>, [global]),
+    ?assertEqual([<<"Gamma">>, <<"Beta">>, <<"Alpha">>],
+                 [hd(binary:split(L, <<" ">>)) || L <- Lines]).
 
 empty_test() ->
     ?assertEqual(<<"No devices are being tracked yet.">>, device_tool:table([], ?NOW)).
