@@ -10,6 +10,9 @@ model with tool calling. It tracks devices on the network, reads sensors, and dr
 TV, the Nest Hub and the Samsung washer/dryer. Each module's header comment is its
 documentation; this file is the map, the rules and the cross-cutting gotchas.
 
+Gleam has recently been introduced and any code that can be written in gleam should
+be written in gleam.
+
 ## Commands
 
 ```bash
