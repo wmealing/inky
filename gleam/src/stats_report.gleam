@@ -3,9 +3,9 @@
 //// message. Only the wording; stats_command gathers the parts.
 ////
 //// Written in Gleam, compiled to src/gleam/stats_report.erl. From Erlang,
-//// is_command/1 takes the message, and report/3 takes the host text as
-//// {ok, Text} or {error, Why}, crash_command:status() rows ({Name, State,
-//// Note}, State one of up, down, failing or busy) and crash_chart's caption.
+//// report/3 takes the host text as {ok, Text} or {error, Why},
+//// crash_command:status() rows ({Name, State, Note}, State one of up, down,
+//// failing or busy) and crash_chart's caption.
 
 import gleam/int
 import gleam/list
@@ -16,24 +16,6 @@ pub type ProcessState {
   Down
   Failing
   Busy
-}
-
-/// "/stats" (or "/stat"), in any case, maybe addressed to the bot by name
-/// ("/stats@inky_bot"). Nothing after it.
-pub fn is_command(text: String) -> Bool {
-  let text = string.lowercase(string.trim(text))
-  case string.split_once(text, "@") {
-    Ok(#(name, bot)) -> is_name(name) && bot != "" && !has_space(bot)
-    Error(Nil) -> is_name(text)
-  }
-}
-
-fn is_name(name: String) -> Bool {
-  name == "/stats" || name == "/stat"
-}
-
-fn has_space(text: String) -> Bool {
-  list.any([" ", "\t", "\n", "\r"], string.contains(text, _))
 }
 
 pub fn report(

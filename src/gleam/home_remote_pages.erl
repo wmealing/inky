@@ -1,6 +1,6 @@
 -module(home_remote_pages).
 -compile([no_auto_import, nowarn_ignored, nowarn_unused_vars, nowarn_unused_function, nowarn_nomatch, inline]).
--export([is_command/1, parse/1, home/0, hub/0, plugs/1, laundry/1, action_name/1, confirm/3]).
+-export([parse/1, home/0, hub/0, plugs/1, laundry/1, action_name/1, confirm/3]).
 -export_type([page/0, machine_action/0, action/0]).
 -moduledoc(~" /remote's pages and buttons: what home_remote draws, and what a press of
  one of its buttons asks for. Only the pure part; home_remote does the
@@ -29,29 +29,6 @@
 -type machine_action() :: start | pause | stop.
 
 -type action() :: {show_page, page()} | {plug_status, integer()} | {plug, integer(), boolean()} | {usb, integer(), boolean()} | {hub_key, binary()} | hub_say | {machine, integer(), machine_action()} | {machine_ask, integer(), machine_action()}.
-
--spec is_name(binary()) -> boolean().
-is_name(Name) ->
-    (Name =:= ~"/remote") orelse (Name =:= ~"/remotes").
-
--spec has_space(binary()) -> boolean().
-has_space(Text) ->
-    gleam@list:any([~" ", ~"\t", ~"\n", ~"\r"], fun(_capture) ->
-        gleam_stdlib:contains_string(Text, _capture)
-    end).
-
--spec is_command(binary()) -> boolean().
--doc(~" \"/remote\" (or \"/remotes\"), in any case, maybe addressed to the bot by
- name (\"/remote@inky_bot\") as Telegram does in groups. Nothing after it.").
-is_command(Text) ->
-    Text@1 = string:lowercase(gleam@string:trim(Text)),
-    case gleam@string:split_once(Text@1, ~"@") of
-        {ok, {Name, Bot}} ->
-            (is_name(Name) andalso (Bot /= ~"")) andalso not has_space(Bot);
-
-        {error, nil} ->
-            is_name(Text@1)
-    end.
 
 -spec index(binary()) -> {ok, integer()} | {error, nil}.
 index(N) ->

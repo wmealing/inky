@@ -13,9 +13,9 @@
 -define(HIDDEN, [<<"crash_sensor">>]).
 
 handle(Text, _Ctx) ->
-    case stats_report:is_command(Text) of
-        true -> {reply_pre, stats_report:report(host(), crash_command:status(), crashes())};
-        false -> pass
+    case slash_command:parse(Text, [<<"/stats">>, <<"/stat">>]) of
+        {ok, bare} -> {reply_pre, stats_report:report(host(), crash_command:status(), crashes())};
+        _ -> pass
     end.
 
 %% host_sensor's cached reading, so this never waits on the hardware.

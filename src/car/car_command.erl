@@ -12,10 +12,9 @@
 -export([dongle_name/1, graph_days/1]).
 
 handle(Text, _Ctx) ->
-    case re:run(string:trim(Text), "^/car(?:@\\S+)?(?:\\s+(.*))?$",
-                [caseless, unicode, dotall, {capture, all_but_first, binary}]) of
-        {match, []} -> {reply, status()};
-        {match, [Args]} ->
+    case slash_command:parse(Text, [<<"/car">>]) of
+        {ok, bare} -> {reply, status()};
+        {ok, {args, Args}} ->
             case string:lowercase(string:trim(Args)) of
                 W when W =:= <<"status">>; W =:= <<>> -> {reply, status()};
                 W when W =:= <<"now">>; W =:= <<"read">> -> {reply, read_now()};
@@ -27,7 +26,7 @@ handle(Text, _Ctx) ->
                                                            "\". Try /car, /car now, /car graph or /car setup."])}
                     end
             end;
-        nomatch -> pass
+        {error, nil} -> pass
     end.
 
 status() ->

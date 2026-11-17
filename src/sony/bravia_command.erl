@@ -41,16 +41,15 @@
                {<<"subtitles">>, <<"SubTitle">>}]).
 
 handle(Text, _Ctx) ->
-    case re:run(string:trim(Text), "^/tv(?:@\\S+)?(?:\\s+(.*))?$",
-                [caseless, unicode, {capture, all_but_first, binary}]) of
-        {match, []} -> {reply, overview()};
-        {match, [Args]} ->
+    case slash_command:parse(Text, [<<"/tv">>]) of
+        {ok, bare} -> {reply, overview()};
+        {ok, {args, Args}} ->
             case parse(Args) of
                 {type, _} -> {reply, run({type, typed(Args)})};
                 remote -> bravia_remote:message();
                 Cmd -> {reply, run(Cmd)}
             end;
-        nomatch -> pass
+        {error, nil} -> pass
     end.
 
 %%--------------------------------------------------------------------

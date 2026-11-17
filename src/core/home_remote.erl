@@ -25,9 +25,10 @@
 -export([handle/2, callback/2, reply/2, prompt/0]).
 
 handle(Text, _Ctx) ->
-    case home_remote_pages:is_command(Text) of
-        true -> {reply_keyboard, <<"Remote: pick something to control">>, home_remote_pages:home()};
-        false -> pass
+    case slash_command:parse(Text, [<<"/remote">>, <<"/remotes">>]) of
+        {ok, bare} ->
+            {reply_keyboard, <<"Remote: pick something to control">>, home_remote_pages:home()};
+        _ -> pass
     end.
 
 %% A button pressed, answered as bravia_remote:callback/2 is.

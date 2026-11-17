@@ -19,11 +19,10 @@
 -export([parse/1, spoken/1]).
 
 handle(Text, _Ctx) ->
-    case re:run(string:trim(Text), "^/plugs?(?:@\\S+)?(?:\\s+(.*))?$",
-                [caseless, unicode, {capture, all_but_first, binary}]) of
-        {match, []} -> {reply, overview()};
-        {match, [Args]} -> {reply, run(parse(Args))};
-        nomatch ->
+    case slash_command:parse(Text, [<<"/plug">>, <<"/plugs">>]) of
+        {ok, bare} -> {reply, overview()};
+        {ok, {args, Args}} -> {reply, run(parse(Args))};
+        {error, nil} ->
             case spoken(Text) of
                 {switch, Name, On} ->
                     case tuya_plug:find(Name) of

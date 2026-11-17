@@ -18,11 +18,10 @@
 -define(STEP, 10).
 
 handle(Text, _Ctx) ->
-    case re:run(string:trim(Text), "^/hub(?:@\\S+)?(?:\\s+(.*))?$",
-                [caseless, unicode, dotall, {capture, all_but_first, binary}]) of
-        {match, []} -> {reply, overview()};
-        {match, [Args]} -> {reply, unicode:characters_to_binary(run(parse(Args)))};
-        nomatch -> pass
+    case slash_command:parse(Text, [<<"/hub">>]) of
+        {ok, bare} -> {reply, overview()};
+        {ok, {args, Args}} -> {reply, unicode:characters_to_binary(run(parse(Args)))};
+        {error, nil} -> pass
     end.
 
 %%--------------------------------------------------------------------

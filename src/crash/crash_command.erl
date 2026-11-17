@@ -17,15 +17,14 @@
 -define(HIDDEN, [<<"crash_sensor">>]).
 
 handle(Text, _Ctx) ->
-    case re:run(string:trim(Text), "^/crash(?:es)?(?:@\\S+)?(?:\\s+(.*))?$",
-                [caseless, unicode, dotall, {capture, all_but_first, binary}]) of
-        {match, []} -> reply(2);
-        {match, [Args]} ->
+    case slash_command:parse(Text, [<<"/crash">>, <<"/crashes">>]) of
+        {ok, bare} -> reply(2);
+        {ok, {args, Args}} ->
             case days(string:lowercase(string:trim(Args))) of
                 {ok, Days} -> reply(Days);
                 error -> {reply, <<"Try /crashes, or /crashes 7 for a week.">>}
             end;
-        nomatch -> pass
+        {error, nil} -> pass
     end.
 
 -spec days(binary()) -> {ok, pos_integer()} | error.

@@ -59,24 +59,6 @@ pub type Button =
 /// Plugs and machines listed: two rows each, under Telegram's 100 buttons.
 const max_listed = 15
 
-/// "/remote" (or "/remotes"), in any case, maybe addressed to the bot by
-/// name ("/remote@inky_bot") as Telegram does in groups. Nothing after it.
-pub fn is_command(text: String) -> Bool {
-  let text = string.lowercase(string.trim(text))
-  case string.split_once(text, "@") {
-    Ok(#(name, bot)) -> is_name(name) && bot != "" && !has_space(bot)
-    Error(Nil) -> is_name(text)
-  }
-}
-
-fn is_name(name: String) -> Bool {
-  name == "/remote" || name == "/remotes"
-}
-
-fn has_space(text: String) -> Bool {
-  list.any([" ", "\t", "\n", "\r"], string.contains(text, _))
-}
-
 pub fn parse(data: String) -> Result(Action, Nil) {
   case string.split(data, ":") {
     ["r", "p", page] -> page_named(page) |> result.map(ShowPage)
