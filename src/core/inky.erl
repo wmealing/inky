@@ -187,6 +187,7 @@ routes() ->
      {<<"/grill">>, fun igrill_command:handle/2},
      {<<"/car">>, fun car_command:handle/2},
      {<<"/crashes">>, fun crash_command:handle/2},
+     {<<"/stats">>, fun stats_command:handle/2},                %% host, processes, crashes
      {<<"/plug">>, fun tuya_command:handle/2},                 %% also "turn off the <plug>"
      {<<"track_chat">>, fun(T, #{user := U}) -> track_chat:handle(T, U) end},  %% "graviton belongs to athene"
      {<<"run">>, fun run_command/2}].   %% "run date -u", so the model can't invent output
