@@ -27,7 +27,8 @@ main_test() ->
     ?assert(length(Bs) =< 100),
     [begin
          ?assert(byte_size(D) =< 64),
-         ?assertNotEqual(pass, bravia_remote:parse(D))
+         %% (the way back to /remote is home_remote's)
+         ?assert(bravia_remote:parse(D) =/= pass orelse home_remote_pages:parse(D) =/= {error, nil})
      end || {_, D} <- Bs].
 
 keys() ->

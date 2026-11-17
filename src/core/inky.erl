@@ -115,9 +115,9 @@ handle_message(ChatId, Text, Username, Message) ->
             inky_telegram:send(ChatId, <<"NOT VALID USER - STOP SENDING MESSAGES HERE">>)
     end.
 
-%% A button under one of our messages was pressed (the TV remote). Telegram
-%% wants an answer to every press, even a stale or unknown one, or the
-%% button spins.
+%% A button under one of our messages was pressed (the TV remote, /remote).
+%% Telegram wants an answer to every press, even a stale or unknown one, or
+%% the button spins.
 handle_callback(Id, Data, Username, Where) ->
     io:format("BUTTON: ~p from ~p~n", [Data, Username]),
     case {validate:for(Username), Where} of
@@ -126,7 +126,7 @@ handle_callback(Id, Data, Username, Where) ->
         {true, undefined} ->
             inky_telegram:answer_callback(Id, <<>>);
         {true, {ChatId, MessageId}} ->
-            case bravia_remote:callback(Data, #{chat => ChatId, user => Username}) of
+            case button(Data, #{chat => ChatId, user => Username}) of
                 {answer, Notice} ->
                     notice(Id, ChatId, Notice);
                 {answer, Notice, Rows} ->
@@ -151,6 +151,12 @@ notice(Id, ChatId, Text) ->
             inky_telegram:answer_callback(Id, Text)
     end.
 
+%% The first remote that knows the button: the TV's (tv:*) or /remote's (r:*).
+button(Data, Ctx) ->
+    lists:foldl(fun(Remote, pass) -> Remote(Data, Ctx);
+                   (_Remote, Answer) -> Answer
+                end, pass, [fun bravia_remote:callback/2, fun home_remote:callback/2]).
+
 %% The handlers a message is offered to, in order; the first that doesn't
 %% `pass' answers it, and the model gets whatever none of them take. Fixed
 %% commands come first, then anything that changes state (which must not be
@@ -167,6 +173,7 @@ notice(Id, ChatId, Text) ->
 %% having answered.
 routes() ->
     [{<<"tv text">>, fun bravia_remote:reply/2},              %% text for the TV
+     {<<"hub text">>, fun home_remote:reply/2},               %% text for the Hub to say
      {<<"command">>, fun command/2},
      {<<"reminder">>, fun reminder:handle/2},                  %% "remind me to ..."
      {<<"memory">>, fun memory:handle/2},                      %% "remember that ...", "memories"
@@ -174,6 +181,7 @@ routes() ->
      {<<"save_reply">>, fun save_reply:handle/2},              %% "save this to learning.md"
      {<<"devices">>, fun device_tool:handle/2},                %% "list all devices"
      {<<"bluetooth">>, fun bt_tool:handle/2},                  %% "what bluetooth devices..."
+     {<<"/remote">>, fun home_remote:handle/2},                %% every remote, as buttons
      {<<"/tv">>, fun bravia_command:handle/2},
      {<<"/hub">>, fun cast_command:handle/2},
      {<<"/grill">>, fun igrill_command:handle/2},

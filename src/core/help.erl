@@ -52,6 +52,7 @@ command_lines() ->
      <<"/crashes -- how often my processes crashed, as a picture; /crashes 7 for a week">>,
      <<"/plug -- the smart plugs: status and power draw, /plug <name> on|off "
        "(or \"turn off the <name>\")">>,
+     <<"/remote -- buttons for everything I can switch: TV, Nest Hub, plugs, washer/dryer">>,
      <<"/grill -- the iGrill thermometer: status, setup, set a probe's target (/grill 63)">>,
      <<"/owners -- who owns which device">>,
      <<"\"where is X\", \"X belongs to Y\", \"I am <name>\" -- device ownership">>,

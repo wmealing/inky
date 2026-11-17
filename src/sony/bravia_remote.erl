@@ -13,6 +13,7 @@
 %%   tv:s              status            tv:i:<N> | tv:a:<N>  input/app N
 %%   tv:t              ask for text to type on the TV
 %%   tv:p:main | inputs | apps | more:<Page>   show a page
+%% and r:p:home, the way back to /remote's first page (home_remote's).
 %% Inputs and apps go by position, since app titles can run long; the list
 %% is fetched again on the press.
 %%
@@ -152,7 +153,8 @@ main() ->
      [{"🔉 Vol −", <<"tv:v:down">>}, {"🔇 Mute", <<"tv:k:Mute">>}, {"🔊 Vol +", <<"tv:v:up">>}],
      [{"CH −", <<"tv:k:ChannelDown">>}, {"CH +", <<"tv:k:ChannelUp">>}],
      [{"📥 Inputs", <<"tv:p:inputs">>}, {"📱 Apps", <<"tv:p:apps">>},
-      {"⌨️ Type", <<"tv:t">>}, {"⋯ More", <<"tv:p:more:0">>}]].
+      {"⌨️ Type", <<"tv:t">>}, {"⋯ More", <<"tv:p:more:0">>}],
+     [{"« All remotes", <<"r:p:home">>}]].
 
 %% The TV's other keys, ?MORE_PER_PAGE to a page, with paging and a way back.
 -spec more([{binary(), binary()}], non_neg_integer()) -> list().
