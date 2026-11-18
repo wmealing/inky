@@ -30,8 +30,7 @@
 %% which also retries a call that got no answer. The error is
 %% {refused, Code, Description} when Telegram said no, {failed, Reason} when
 %% it didn't answer, {crashed, {Class, Reason}} if the call raised,
-%% no_token without the `token' setting.
-%% Receiving is still pe4kin's (inky).
+%% no_token without the `token' setting. Receiving is telegram_poller's.
 
 -export([bot/0, owner/0, send/2, send_pre/2]).
 -export([send_keyboard/3, edit_keyboard/3, answer_callback/2, send_force_reply/2]).
@@ -40,7 +39,7 @@
 %% Where unprompted messages went before `owner_chat_id' was a setting.
 -define(DEFAULT_OWNER, 118403883).
 
-%% The bot's name, as pe4kin knows it (the `name' setting).
+%% The bot's name (the `name' setting).
 -spec bot() -> binary().
 bot() ->
     unicode:characters_to_binary(inky_env:get([name], "inkybot")).

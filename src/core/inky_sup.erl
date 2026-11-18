@@ -12,12 +12,11 @@
 %% crash-looping there exhausts its own intensity, never this one -- which
 %% would take the bot down with it.
 %%
-%% The Telegram side is a group of its own, rest_for_one: pe4kin's receiver
-%% (which long-polls Telegram), then `inky' (which subscribes to it). If the
-%% receiver dies, inky is restarted after it and subscribes and polls
-%% afresh; if only inky dies, the receiver is left alone. pe4kin:launch_bot/3
-%% would start the receiver linked to whoever called it, unsupervised, so it
-%% is started here instead.
+%% The Telegram side is a group of its own, rest_for_one: `inky', then
+%% telegram_poller (which long-polls Telegram and hands updates to inky), so
+%% inky is there before the first update. If inky dies, the poller is
+%% restarted after it and asks Telegram again from what it still has; if
+%% only the poller dies, inky is left alone.
 
 -behaviour(supervisor).
 
@@ -44,14 +43,8 @@ init(top) ->
          supervisor(inky_sensor_sup)],
     {ok, {#{strategy => one_for_one, intensity => 5, period => 10}, Children}};
 init(telegram) ->
-    {ok, Token} = application:get_env(inky, token),
-    Receiver = #{id => pe4kin_receiver,
-                 start => {pe4kin_receiver, start_link,
-                           [inky_telegram:bot(), unicode:characters_to_binary(Token), #{}]},
-                 restart => permanent, shutdown => 5000, type => worker,
-                 modules => [pe4kin_receiver]},
     {ok, {#{strategy => rest_for_one, intensity => 5, period => 60},
-          [Receiver, worker(inky)]}}.
+          [worker(inky), worker(telegram_poller)]}}.
 
 worker(Mod) ->
     #{id => Mod, start => {Mod, start_link, []}, restart => permanent,

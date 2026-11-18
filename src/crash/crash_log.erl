@@ -16,7 +16,7 @@
 %%                start failing (once a streak, so a sensor whose hardware is
 %%                missing costs one line, not one a poll)
 %%
-%% That covers every supervisor in the VM (pe4kin's, gun's and Mnesia's too),
+%% That covers every supervisor in the VM (inets' and Mnesia's too),
 %% with no change to the modules being watched. A clean `shutdown' or
 %% `normal' exit isn't a report, so restarts by make hot don't count.
 %%

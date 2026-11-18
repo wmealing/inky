@@ -1,6 +1,8 @@
-//// Telegram's Bot API, as inky_telegram uses it: telega's typed API over
-//// OTP's httpc, one call each. inky_telegram is the Erlang
-//// face of this, and the place that logs failures.
+//// Telegram's Bot API, as inky uses it: telega's typed API over OTP's
+//// httpc, one call each. Sending is inky_telegram's (its Erlang face, and
+//// the place that logs failures); receiving is telegram_poller's, through
+//// get_updates/3, with each update cut down to what inky handles
+//// (Incoming).
 ////
 //// Why not pe4kin: it sent over one pooled HTTP/2 connection (gun) with no
 //// keepalive pings, which died after 20 minutes or so idle, and every send
@@ -17,7 +19,9 @@
 //// Written in Gleam, compiled to src/gleam/telegram.erl. From Erlang, the
 //// token is a binary and the chat id an integer; Markup is no_markup,
 //// {buttons, [[{Label, Data}]]} or force_reply; a Failure is
-//// {refused, Code, Description} or {failed, Reason}.
+//// {refused, Code, Description} or {failed, Reason}; an Incoming is
+//// {text, ChatId, Text, Username, ReplyTo}, {button, Id, Data, Username,
+//// Where} or other, ReplyTo and Where being {some, _} or none.
 
 import gleam/bit_array
 import gleam/dynamic/decode
@@ -27,7 +31,7 @@ import gleam/http/response.{type Response, Response}
 import gleam/int
 import gleam/json
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri
@@ -35,6 +39,7 @@ import telega/api
 import telega/client.{type TelegramClient}
 import telega/error.{type TelegaError}
 import telega/internal/multipart
+import telega/model/decoder
 import telega/model/types
 
 /// Telegram's cap is 4096 characters a message (longer is refused outright,
@@ -50,6 +55,85 @@ pub type Failure {
   Refused(code: Int, description: String)
   /// No answer, or one that made no sense.
   Failed(reason: String)
+}
+
+/// What inky does something with; everything else Telegram sends (edits,
+/// stickers, my_chat_member...) is Other.
+pub type Incoming {
+  /// A text message. Someone with no Telegram username has "", which
+  /// validate:for/1 turns away like any stranger. `reply_to` is the text of
+  /// the message this one replies to.
+  Text(chat_id: Int, text: String, username: String, reply_to: Option(String))
+  /// A press of one of our buttons: its id (to answer it), its data, who
+  /// pressed it, and #(chat_id, message_id) of the message it was under
+  /// (None if Telegram left that out, as it does for very old messages).
+  Button(id: String, data: String, username: String, where: Option(#(Int, Int)))
+  Other
+}
+
+/// The updates after `offset` (0 for whatever Telegram has waiting), each
+/// with its update id, waiting up to `timeout_s` for one to arrive. Only
+/// messages and button presses are asked for: Telegram keeps that list for
+/// the bot, so it holds from this call on.
+pub fn get_updates(
+  token: String,
+  offset: Int,
+  timeout_s: Int,
+) -> Result(List(#(Int, Incoming)), Failure) {
+  let offset = case offset {
+    0 -> None
+    _ -> Some(offset)
+  }
+  api.get_updates(
+    client_on(token, Polls, { timeout_s + 30 } * 1000),
+    Some(types.GetUpdatesParameters(
+      offset:,
+      limit: Some(100),
+      timeout: Some(timeout_s),
+      allowed_updates: Some(["message", "callback_query"]),
+    )),
+  )
+  |> result.map(list.map(_, with_id))
+  |> result.map_error(failure)
+}
+
+/// A getUpdates answer's `result`, as JSON: what get_updates/3 makes of it.
+pub fn decode_updates(body: String) -> Result(List(#(Int, Incoming)), Failure) {
+  json.parse(body, decode.list(decoder.lenient_update_decoder()))
+  |> result.map(list.map(_, with_id))
+  |> result.map_error(fn(e) { Failed(string.inspect(e)) })
+}
+
+fn with_id(update: types.Update) -> #(Int, Incoming) {
+  #(update.update_id, incoming(update))
+}
+
+fn incoming(update: types.Update) -> Incoming {
+  case update.message, update.callback_query {
+    Some(types.Message(chat:, text: Some(text), from:, reply_to_message:, ..)),
+      _
+    ->
+      Text(
+        chat_id: chat.id,
+        text:,
+        username: username(from),
+        reply_to: option.then(reply_to_message, fn(m) { m.text }),
+      )
+    _, Some(types.CallbackQuery(id:, data: Some(data), from:, message:, ..)) ->
+      Button(id:, data:, username: username(Some(from)), where: case message {
+        Some(types.MessageMaybeInaccessibleMessage(m)) ->
+          Some(#(m.chat.id, m.message_id))
+        _ -> None
+      })
+    _, _ -> Other
+  }
+}
+
+fn username(from: Option(types.User)) -> String {
+  case from {
+    Some(types.User(username: Some(name), ..)) -> name
+    _ -> ""
+  }
 }
 
 pub type Markup {
@@ -302,9 +386,21 @@ fn message(chat_id: Int, text: String) -> types.SendMessageParameters {
 /// Built for each call: it's only a record, and nothing held between calls
 /// can go stale (a hot reload would leave a kept client's functions dangling).
 fn client(token: String) -> TelegramClient {
+  client_on(token, Sends, timeout_ms)
+}
+
+/// Which of httpc's profiles a call goes through. The long poll has its
+/// own: on one shared profile, a send could queue behind it on the same
+/// kept connection for the poll's whole wait.
+type Profile {
+  Sends
+  Polls
+}
+
+fn client_on(token: String, profile: Profile, timeout: Int) -> TelegramClient {
   let policy = client.default_retry_policy()
-  client.new(token:, fetch_client: fetch)
-  |> client.set_fetch_bits_client(fetch_bits)
+  client.new(token:, fetch_client: fetch(_, profile, timeout))
+  |> client.set_fetch_bits_client(fetch_bits(_, profile, timeout))
   |> client.set_retry_policy(
     client.RetryPolicy(
       ..policy,
@@ -315,12 +411,13 @@ fn client(token: String) -> TelegramClient {
 }
 
 type FetchError {
-  Timeout
-  Other(String)
+  TimedOut
+  Unanswered(String)
 }
 
 @external(erlang, "telegram_ffi", "fetch")
 fn ffi_fetch(
+  profile: Profile,
   method: String,
   url: String,
   headers: List(#(String, String)),
@@ -330,18 +427,28 @@ fn ffi_fetch(
 
 fn fetch_bits(
   req: Request(BitArray),
+  profile: Profile,
+  timeout: Int,
 ) -> Result(Response(BitArray), TelegaError) {
   let method = string.lowercase(http.method_to_string(req.method))
   let url = uri.to_string(request.to_uri(req))
-  case ffi_fetch(method, url, req.headers, req.body, timeout_ms) {
+  case ffi_fetch(profile, method, url, req.headers, req.body, timeout) {
     Ok(#(status, headers, body)) -> Ok(Response(status:, headers:, body:))
-    Error(Timeout) -> Error(error.FetchTimeoutError)
-    Error(Other(reason)) -> Error(error.FetchError(reason))
+    Error(TimedOut) -> Error(error.FetchTimeoutError)
+    Error(Unanswered(reason)) -> Error(error.FetchError(reason))
   }
 }
 
-fn fetch(req: Request(String)) -> Result(Response(String), TelegaError) {
-  use got <- result.try(fetch_bits(request.map(req, bit_array.from_string)))
+fn fetch(
+  req: Request(String),
+  profile: Profile,
+  timeout: Int,
+) -> Result(Response(String), TelegaError) {
+  use got <- result.try(fetch_bits(
+    request.map(req, bit_array.from_string),
+    profile,
+    timeout,
+  ))
   case bit_array.to_string(got.body) {
     Ok(body) -> Ok(response.set_body(got, body))
     Error(Nil) -> Error(error.FetchError("an answer that isn't UTF-8"))

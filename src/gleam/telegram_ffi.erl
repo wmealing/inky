@@ -7,21 +7,26 @@
 %% timeout or a failed connect (socket_closed_remotely, from a kept-alive
 %% connection the server dropped, among them).
 %%
-%% Every failure comes back as a value, timeout or {other, Description}.
+%% Every failure comes back as a value, timed_out or {unanswered, Description}.
 %%
-%% Requests go through httpc's own profile, `telegram', with IPv4 set on the
-%% profile. Set per request (socket_opts), httpc sends each one on a fresh
-%% connection and closes it, so every send paid for TCP and TLS again: 4 to
-%% 20 s a call on 18 Nov 2026, against 0.3 s on a kept connection.
+%% Requests go through httpc profiles of their own, sends (telegram_sends)
+%% and the long poll (telegram_polls), with IPv4 set on the profile. Set per
+%% request (socket_opts), httpc sends each one on a fresh connection and
+%% closes it, so every send paid for TCP and TLS again: 4 to 20 s a call on
+%% 18 Nov 2026, against 0.3 s on a kept connection.
 
--export([fetch/5]).
+-export([fetch/6]).
 
 -define(CONNECT_TIMEOUT, 10000).
--define(PROFILE, telegram).
 
--spec fetch(binary(), binary(), [{binary(), binary()}], binary(), pos_integer()) ->
-          {ok, {integer(), [{binary(), binary()}], binary()}} | {error, timeout | {other, binary()}}.
-fetch(Method, Url, Headers, Body, TimeoutMs) ->
+-spec fetch(sends | polls, binary(), binary(), [{binary(), binary()}], binary(), pos_integer()) ->
+          {ok, {integer(), [{binary(), binary()}], binary()}}
+          | {error, timed_out | {unanswered, binary()}}.
+fetch(Which, Method, Url, Headers, Body, TimeoutMs) ->
+    Profile = case Which of
+                  sends -> telegram_sends;
+                  polls -> telegram_polls
+              end,
     Sent = [{string(K), string(V)} || {K, V} <- Headers, string:lowercase(K) =/= <<"content-type">>],
     Request = case Method of
                   <<"get">> -> {string(Url), Sent};
@@ -29,30 +34,30 @@ fetch(Method, Url, Headers, Body, TimeoutMs) ->
               end,
     HttpOpts = [{timeout, TimeoutMs}, {connect_timeout, ?CONNECT_TIMEOUT}, {ssl, tls()}],
     try
-        profile(),
+        profile(Profile),
         httpc:request(binary_to_existing_atom(Method), Request, HttpOpts,
-                      [{body_format, binary}], ?PROFILE)
+                      [{body_format, binary}], Profile)
     of
         {ok, {{_Version, Status, _Phrase}, Got, Answer}} ->
             {ok, {Status, [{bin(K), bin(V)} || {K, V} <- Got], Answer}};
         {error, timeout} ->
-            {error, timeout};
+            {error, timed_out};
         {error, Reason} ->
-            {error, {other, describe(Reason)}}
+            {error, {unanswered, describe(Reason)}}
     catch
         %% inets not started, a malformed URL.
         Class:Reason ->
-            {error, {other, describe({Class, Reason})}}
+            {error, {unanswered, describe({Class, Reason})}}
     end.
 
 %% Started under inets on first use. The option is set every time, as cheap
 %% as asking whether it is, so a profile inets restarted has it too.
-profile() ->
-    case inets:start(httpc, [{profile, ?PROFILE}]) of
+profile(Profile) ->
+    case inets:start(httpc, [{profile, Profile}]) of
         {ok, _} -> ok;
         {error, {already_started, _}} -> ok
     end,
-    ok = httpc:set_options([{ipfamily, inet}], ?PROFILE).
+    ok = httpc:set_options([{ipfamily, inet}], Profile).
 
 content_type(Headers) ->
     case [V || {K, V} <- Headers, string:lowercase(K) =:= <<"content-type">>] of

@@ -3,7 +3,7 @@
 %% Tells the user when inky starts and stops.
 %%
 %% Stopping: inky_app:prep_stop/1 calls stopping/0 before the supervision tree
-%% is torn down, so message_user and pe4kin are still up. It waits for the
+%% is torn down, so message_user is still up. It waits for the
 %% send (bounded), because the VM is about to exit. That covers systemd
 %% stop/restart, `make deploy', `bin/inky stop' and SIGTERM -- everything that
 %% goes through init:stop/0.

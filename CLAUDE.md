@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Inky is an Erlang/OTP application: a Telegram bot (via `pe4kin`) for one household,
+Inky is an Erlang/OTP application: a Telegram bot (via `telega`, Gleam) for one household,
 running on a NUC. Messages go to fixed handlers first and otherwise to a local Ollama
 model with tool calling. It tracks devices on the network, reads sensors, and drives the
 TV, the Nest Hub and the Samsung washer/dryer. Each module's header comment is its
@@ -23,7 +23,7 @@ one (telega's `telemetry`) goes in `rebar.config` instead.
 
 ```bash
 rebar3 compile          # build
-rebar3 shell            # run the app (loads config/sys.config, starts gun/pe4kin/inky)
+rebar3 shell            # run the app (loads config/sys.config, starts inky)
 rebar3 eunit            # all tests, modules in parallel; --module=M for one
 ```
 
@@ -107,9 +107,8 @@ _build/default/rel/inky/bin/inky console    # foreground, interactive shell
 rebar3 as prod release                      # self-contained, bundled ERTS (what the NUC runs)
 ```
 
-`inky.app.src` must declare `gun` and `pe4kin` in `applications` (not just `hackney`):
-without that, relx can't order startup and starts `inky` before `gun`'s supervisor
-exists. `jsx` is in the release list because pe4kin uses it without declaring it.
+`telemetry` is a rebar3 dependency because telega (vendored Gleam, below) uses it;
+`inky.app.src` declares it, `inets` and `ssl` so relx starts them before `inky`.
 
 ### Configuration
 
@@ -137,14 +136,13 @@ and track sources are discovered by behaviour, so a module's folder is purely fo
 **Supervision tree** (`inky_sup`, one_for_one): children start in order and stop in
 reverse, each after everything it calls: `message_user`, `ollama_worker`, `speech`,
 `reminder_server`, `memory_store`, `todo_runner`, `smartthings_auth`, `track_sup`, a
-`telegram` group (rest_for_one: `pe4kin_receiver`, the long poll, then `inky`,
-subscribed to it), and last `inky_sensor_sup` (beam_sensor watches inky and would
+`telegram` group (rest_for_one: `inky`, then `telegram_poller`, the long poll, which
+hands it updates), and last `inky_sensor_sup` (beam_sensor watches inky and would
 otherwise alert "inky is not running" on every boot). Each subsystem supervisor has its
 own restart budget, so a crash-looping sensor or source can't exhaust `inky_sup`'s
-`{3, 5}`. `pe4kin:launch_bot/3` is called with `receiver => false`, only to register the
-token: with a receiver it would start one linked to the caller and unsupervised.
+`{3, 5}`.
 
-**Message flow**: pe4kin delivers updates to `inky`, which takes text messages and
+**Message flow**: `telegram_poller` hands updates to `inky` (cut down by `telegram.gleam`), which takes text messages and
 button presses (`callback_query`, the TV remote) and skips everything else; a failure
 handling one is logged, never a crash. `validate:for/1` checks `allowed_users`. Then
 `inky:route/3` offers the text to `routes/0`, an ordered list of handlers
@@ -179,8 +177,8 @@ tomorrow?") is first split by `inky_split` into parts answered separately. Detai
 **Shared APIs** (use these rather than re-rolling them):
 - `inky_telegram`: `send/2`, `send_pre/2` (monospace, split under Telegram's cap),
   `owner/0`, `bot/0`. Never raises. Sending goes through the Gleam `telegram` module
-  (telega's typed API over httpc, `telegram_ffi.erl` for the HTTP); receiving is
-  still pe4kin's. Unprompted messages go via
+  (telega's typed API over httpc, `telegram_ffi.erl` for the HTTP), as does
+  receiving. Unprompted messages go via
   `message_user:send/2` (async, ordered, logged with a label).
 - `inky_env:get([section, key, ...], Default)`: settings through nested
   proplists/maps, read fresh each call; `undefined` counts as unset.
@@ -204,15 +202,15 @@ tomorrow?") is first split by `inky_split` into parts answered separately. Detai
   touches). Never fails the caller.
 
 **Start/stop notices** (`inky_lifecycle`): a start message once `inky_sup` is up, and
-"shutting down" from `inky_app:prep_stop/1` (the last moment pe4kin works).
+"shutting down" from `inky_app:prep_stop/1` (the last moment message_user works).
 `data/lifecycle.term` tells a clean stop from a crash at the next start. Both carry the
 version `make deploy` writes to `priv/version`.
 
-**Polling watchdog** (`inky`, every 30s): reads `pe4kin_receiver`'s state with
-`sys:get_state/2` (pe4kin 0.2.5's record shape) and restarts the long poll when one
-request has been outstanding, or none has, for over 90s; the decision is the pure
-`poll_check/3`. Why: in Oct 2026 the connection died silently and the bot was deaf for
-four days.
+**Long poll** (`telegram_poller`): one `getUpdates` at a time, which Telegram answers
+within 50s and httpc gives up on 30s after that, so a poll can't hang; failures back
+off up to a minute and never stop it. It replaced pe4kin, whose poll hung on a
+connection that died silently (Oct 2026: the bot was deaf for four days, hence the
+watchdog it needed) and whose start stopped the node when Telegram was slow to connect.
 
 **Device tracking** (`src/track/`, design in `tracking-plan.md`): where each device is
 (home/away/zone/unknown, plus room), not where people are. Sources (`track_lan` ARP

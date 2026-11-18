@@ -1,10 +1,12 @@
 -module(telegram).
 -compile([no_auto_import, nowarn_ignored, nowarn_unused_vars, nowarn_unused_function, nowarn_nomatch, inline]).
--export([keyboard/1, send_message/5, edit_text/4, edit_keyboard/4, answer_callback/3, typing/2, send_photo/4, send_document/4, parts/1, html_escape/1]).
--export_type([failure/0, markup/0, fetch_error/0]).
--moduledoc(~" Telegram's Bot API, as inky_telegram uses it: telega's typed API over
- OTP's httpc, one call each. inky_telegram is the Erlang
- face of this, and the place that logs failures.
+-export([get_updates/3, decode_updates/1, keyboard/1, send_message/5, edit_text/4, edit_keyboard/4, answer_callback/3, typing/2, send_photo/4, send_document/4, parts/1, html_escape/1]).
+-export_type([failure/0, incoming/0, markup/0, profile/0, fetch_error/0]).
+-moduledoc(~" Telegram's Bot API, as inky uses it: telega's typed API over OTP's
+ httpc, one call each. Sending is inky_telegram's (its Erlang face, and
+ the place that logs failures); receiving is telegram_poller's, through
+ get_updates/3, with each update cut down to what inky handles
+ (Incoming).
 
  Why not pe4kin: it sent over one pooled HTTP/2 connection (gun) with no
  keepalive pings, which died after 20 minutes or so idle, and every send
@@ -21,13 +23,19 @@
  Written in Gleam, compiled to src/gleam/telegram.erl. From Erlang, the
  token is a binary and the chat id an integer; Markup is no_markup,
  {buttons, [[{Label, Data}]]} or force_reply; a Failure is
- {refused, Code, Description} or {failed, Reason}.").
+ {refused, Code, Description} or {failed, Reason}; an Incoming is
+ {text, ChatId, Text, Username, ReplyTo}, {button, Id, Data, Username,
+ Where} or other, ReplyTo and Where being {some, _} or none.").
 
 -type failure() :: {refused, integer(), binary()} | {failed, binary()}.
 
+-type incoming() :: {text, integer(), binary(), binary(), gleam@option:option(binary())} | {button, binary(), binary(), binary(), gleam@option:option({integer(), integer()})} | other.
+
 -type markup() :: no_markup | {buttons, list(list({binary(), binary()}))} | force_reply.
 
--type fetch_error() :: timeout | {other, binary()}.
+-type profile() :: sends | polls.
+
+-type fetch_error() :: timed_out | {unanswered, binary()}.
 
 -spec failure(telega@error:telega_error()) -> failure().
 failure(E) ->
@@ -39,29 +47,59 @@ failure(E) ->
             {failed, telega@error:to_string(E)}
     end.
 
--spec message(integer(), binary()) -> telega@model@types:send_message_parameters().
--doc(~" A plain text message to chat_id; the rest set with record update syntax.").
-message(Chat_id, Text) ->
-    {send_message_parameters, none, {int, Chat_id}, none, Text, none, none, none, none, none, none, none, none, none, none, none, none}.
+-spec username(gleam@option:option(telega@model@types:user())) -> binary().
+username(From) ->
+    case From of
+        {some, {user, _, _, _, _, {some, Name}, _, _, _, _, _, _, _, _, _, _, _, _, _}} ->
+            Name;
 
--spec fetch_bits(gleam@http@request:request(bitstring())) -> {ok, gleam@http@response:response(bitstring())} | {error, telega@error:telega_error()}.
-fetch_bits(Req) ->
+        _ ->
+            ~""
+    end.
+
+-spec incoming(telega@model@types:update()) -> incoming().
+incoming(Update) ->
+    case {erlang:element(3, Update), erlang:element(16, Update)} of
+        {{some, {message, _, _, _, From, _, _, _, _, _, _, _, _, _, Chat, _, _, _, Reply_to_message, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, {some, Text}, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _}}, _} ->
+            {text, erlang:element(2, Chat), Text, username(From), gleam@option:then(Reply_to_message, fun(M) ->
+                erlang:element(35, M)
+            end)};
+
+        {_, {some, {callback_query, Id, From@1, Message, _, _, {some, Data}, _}}} ->
+            {button, Id, Data, username({some, From@1}), case Message of
+                {some, {message_maybe_inaccessible_message, M}} ->
+                    {some, {erlang:element(2, erlang:element(15, M)), erlang:element(2, M)}};
+
+                _ ->
+                    none
+            end};
+
+        {_, _} ->
+            other
+    end.
+
+-spec with_id(telega@model@types:update()) -> {integer(), incoming()}.
+with_id(Update) ->
+    {erlang:element(2, Update), incoming(Update)}.
+
+-spec fetch_bits(gleam@http@request:request(bitstring()), profile(), integer()) -> {ok, gleam@http@response:response(bitstring())} | {error, telega@error:telega_error()}.
+fetch_bits(Req, Profile, Timeout) ->
     Method = string:lowercase(gleam@http:method_to_string(erlang:element(2, Req))),
     Url = gleam@uri:to_string(gleam@http@request:to_uri(Req)),
-    case telegram_ffi:fetch(Method, Url, erlang:element(3, Req), erlang:element(4, Req), 120000) of
+    case telegram_ffi:fetch(Profile, Method, Url, erlang:element(3, Req), erlang:element(4, Req), Timeout) of
         {ok, {Status, Headers, Body}} ->
             {ok, {response, Status, Headers, Body}};
 
-        {error, timeout} ->
+        {error, timed_out} ->
             {error, fetch_timeout_error};
 
-        {error, {other, Reason}} ->
+        {error, {unanswered, Reason}} ->
             {error, {fetch_error, Reason}}
     end.
 
--spec fetch(gleam@http@request:request(binary())) -> {ok, gleam@http@response:response(binary())} | {error, telega@error:telega_error()}.
-fetch(Req) ->
-    gleam@result:'try'(fetch_bits(gleam@http@request:map(Req, fun gleam_stdlib:identity/1)), fun(Got) ->
+-spec fetch(gleam@http@request:request(binary()), profile(), integer()) -> {ok, gleam@http@response:response(binary())} | {error, telega@error:telega_error()}.
+fetch(Req, Profile, Timeout) ->
+    gleam@result:'try'(fetch_bits(gleam@http@request:map(Req, fun gleam_stdlib:identity/1), Profile, Timeout), fun(Got) ->
         case gleam@bit_array:to_string(erlang:element(4, Got)) of
             {ok, Body} ->
                 {ok, gleam@http@response:set_body(Got, Body)};
@@ -75,10 +113,53 @@ fetch(Req) ->
 -doc(~" Built for each call: it's only a record, and nothing held between calls
  can go stale (a hot reload would leave a kept client's functions dangling).").
 client(Token) ->
+    client_on(Token, sends, 120000).
+
+-spec client_on(binary(), profile(), integer()) -> telega@client:telegram_client().
+client_on(Token, Profile, Timeout) ->
     Policy = telega@client:default_retry_policy(),
-    _pipe = telega@client:new(Token, fun fetch/1),
-    _pipe@1 = telega@client:set_fetch_bits_client(_pipe, fun fetch_bits/1),
+    _pipe = telega@client:new(Token, fun(_capture) ->
+        fetch(_capture, Profile, Timeout)
+    end),
+    _pipe@1 = telega@client:set_fetch_bits_client(_pipe, fun(_capture) ->
+        fetch_bits(_capture, Profile, Timeout)
+    end),
     telega@client:set_retry_policy(_pipe@1, {retry_policy, 2, erlang:element(3, Policy), erlang:element(4, Policy), erlang:element(5, Policy), erlang:element(6, Policy), always, erlang:element(8, Policy)}).
+
+-spec get_updates(binary(), integer(), integer()) -> {ok, list({integer(), incoming()})} | {error, failure()}.
+-doc(~" The updates after `offset` (0 for whatever Telegram has waiting), each
+ with its update id, waiting up to `timeout_s` for one to arrive. Only
+ messages and button presses are asked for: Telegram keeps that list for
+ the bot, so it holds from this call on.").
+get_updates(Token, Offset, Timeout_s) ->
+    Offset@1 = case Offset of
+        0 ->
+            none;
+
+        _ ->
+            {some, Offset}
+    end,
+    _pipe = telega@api:get_updates(client_on(Token, polls, (Timeout_s + 30) * 1000), {some, {get_updates_parameters, Offset@1, {some, 100}, {some, Timeout_s}, {some, [~"message", ~"callback_query"]}}}),
+    _pipe@1 = gleam@result:map(_pipe, fun(_capture) ->
+        gleam@list:map(_capture, fun with_id/1)
+    end),
+    gleam@result:map_error(_pipe@1, fun failure/1).
+
+-spec decode_updates(binary()) -> {ok, list({integer(), incoming()})} | {error, failure()}.
+-doc(~" A getUpdates answer's `result`, as JSON: what get_updates/3 makes of it.").
+decode_updates(Body) ->
+    _pipe = gleam@json:parse(Body, gleam@dynamic@decode:list(telega@model@decoder:lenient_update_decoder())),
+    _pipe@1 = gleam@result:map(_pipe, fun(_capture) ->
+        gleam@list:map(_capture, fun with_id/1)
+    end),
+    gleam@result:map_error(_pipe@1, fun(E) ->
+        {failed, gleam@string:inspect(E)}
+    end).
+
+-spec message(integer(), binary()) -> telega@model@types:send_message_parameters().
+-doc(~" A plain text message to chat_id; the rest set with record update syntax.").
+message(Chat_id, Text) ->
+    {send_message_parameters, none, {int, Chat_id}, none, Text, none, none, none, none, none, none, none, none, none, none, none, none}.
 
 -spec button({binary(), binary()}) -> telega@model@types:inline_keyboard_button().
 button(Label_and_data) ->
