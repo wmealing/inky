@@ -137,6 +137,8 @@ handle_cast({ask, ChatId, Question, Meta}, State) ->
     try answer_message(ChatId, Question, State) of
         {#state{history = History} = New, Entry} ->
             Log(Entry),
+            %% Buttons to download the files the answer names.
+            file_send:offer(ChatId, maps:get(answer, Entry, <<>>)),
             {noreply, New#state{history = trim(History, ?HISTORY_MAX)}}
     catch
         Class:Reason:Stack ->

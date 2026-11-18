@@ -19,6 +19,8 @@
 %%   typing(ChatId)           "typing..." in the chat for a few seconds
 %%   send_photo(ChatId, Png, Caption)
 %%                            a PNG, with a caption under it
+%%   send_document(ChatId, Name, Bytes)
+%%                            a file to download, called Name
 %%
 %% Sends never raise: a failure is logged and returned as {error, _}, so a
 %% flaky network can't crash whatever was replying. Unprompted messages go
@@ -33,7 +35,7 @@
 
 -export([bot/0, owner/0, send/2, send_pre/2]).
 -export([send_keyboard/3, edit_keyboard/3, answer_callback/2, send_force_reply/2]).
--export([send_status/2, edit_text/3, typing/1, send_photo/3]).
+-export([send_status/2, edit_text/3, typing/1, send_photo/3, send_document/3]).
 -ifdef(TEST).
 -export([pre_parts/1, html_escape/1, markup/1, connection_lost/1]).
 -endif.
@@ -130,6 +132,16 @@ send_photo(ChatId, Png, Caption) ->
                      {<<"photo">>, Png,
                       {<<"form-data">>, [{<<"name">>, <<"photo">>}, {<<"filename">>, <<"chart.png">>}]},
                       [{<<"content-type">>, <<"image/png">>}]}]}).
+
+%% Bots may send files up to 50 MB; the caller checks the size.
+-spec send_document(integer(), unicode:chardata(), binary()) -> ok | {error, term()}.
+send_document(ChatId, Name, Bytes) ->
+    api(<<"sendDocument">>,
+        {multipart, [{<<"chat_id">>, integer_to_binary(ChatId)},
+                     {<<"document">>, Bytes,
+                      {<<"form-data">>, [{<<"name">>, <<"document">>},
+                                         {<<"filename">>, unicode:characters_to_binary(Name)}]},
+                      [{<<"content-type">>, <<"application/octet-stream">>}]}]}).
 
 markup(Rows) ->
     #{inline_keyboard => [[#{text => unicode:characters_to_binary(Label), callback_data => Data}

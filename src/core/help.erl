@@ -59,6 +59,8 @@ command_lines() ->
      <<"\"where is X\", \"X belongs to Y\", \"I am <name>\" -- device ownership">>,
      <<"\"call <device> Sony TV\", \"rename X to Y\" -- name a device">>,
      <<"\"forget device X\" (or /forget X) -- remove a device that's gone for good">>,
+     <<"/get <file> (or \"send me learning.md\") -- a file from the NUC to download; "
+       "files my answers name get a download button">>,
      <<"/help -- this message">>].
 
 %% Sensors carry name/0 + description/0 directly.

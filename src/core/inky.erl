@@ -151,11 +151,13 @@ notice(Id, ChatId, Text) ->
             inky_telegram:answer_callback(Id, Text)
     end.
 
-%% The first remote that knows the button: the TV's (tv:*) or /remote's (r:*).
+%% The first that knows the button: the TV's (tv:*), /remote's (r:*), or a
+%% file to download (f:*).
 button(Data, Ctx) ->
     lists:foldl(fun(Remote, pass) -> Remote(Data, Ctx);
                    (_Remote, Answer) -> Answer
-                end, pass, [fun bravia_remote:callback/2, fun home_remote:callback/2]).
+                end, pass, [fun bravia_remote:callback/2, fun home_remote:callback/2,
+                         fun file_send:callback/2]).
 
 %% The handlers a message is offered to, in order; the first that doesn't
 %% `pass' answers it, and the model gets whatever none of them take. Fixed
@@ -164,9 +166,10 @@ button(Data, Ctx) ->
 %%
 %% A handler is fun(Text, Ctx) -> {reply, Text} | {reply_pre, Text}
 %% | {reply_keyboard, Text, Rows} | {reply_private, Text}
-%% | {reply_photo, Png, Caption} | pass,
+%% | {reply_photo, Png, Caption} | {reply_document, Path} | pass,
 %% reply_private being sent like reply, but logged with neither the question
 %% nor the answer (a private memory: conversation_log is plain files),
+%% reply_document a file to download (file_send has checked it),
 %% where Ctx is #{chat := ChatId, user := Username, reply_to := Text | undefined},
 %% reply_to being the text of the message this one replies to.
 %% Each is {Name, Handler}; the name is what conversation_log records as
@@ -178,6 +181,7 @@ routes() ->
      {<<"reminder">>, fun reminder:handle/2},                  %% "remind me to ..."
      {<<"memory">>, fun memory:handle/2},                      %% "remember that ...", "memories"
      {<<"todo">>, fun todo:handle/2},                          %% "todo: ...", "todo run"
+     {<<"file">>, fun file_send:handle/2},                     %% "send me learning.md", "/get x"
      {<<"save_reply">>, fun save_reply:handle/2},              %% "save this to learning.md"
      {<<"devices">>, fun device_tool:handle/2},                %% "list all devices"
      {<<"bluetooth">>, fun bt_tool:handle/2},                  %% "what bluetooth devices..."
@@ -200,8 +204,10 @@ route(Text, #{chat := ChatId, user := User} = Ctx) ->
         {Name, Answer} ->
             {Question, Reply} =
                 case Answer of
-                    {reply, R} -> inky_telegram:send(ChatId, R), {Text, R};
-                    {reply_pre, R} -> inky_telegram:send_pre(ChatId, R), {Text, R};
+                    {reply, R} -> inky_telegram:send(ChatId, R), file_send:offer(ChatId, R), {Text, R};
+                    {reply_pre, R} -> inky_telegram:send_pre(ChatId, R), file_send:offer(ChatId, R), {Text, R};
+                    {reply_document, Path} ->
+                        file_send:send(ChatId, Path), {Text, ["(the file ", Path, ")"]};
                     {reply_keyboard, R, Rows} -> inky_telegram:send_keyboard(ChatId, R, Rows), {Text, R};
                     {reply_photo, Png, R} -> inky_telegram:send_photo(ChatId, Png, R), {Text, R};
                     {reply_private, R} ->
