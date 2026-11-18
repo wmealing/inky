@@ -9,7 +9,9 @@
         hackney,
         gun,
         pe4kin,
-        inets           %% speech serves its audio clips with httpd
+        inets,          %% speech serves its audio clips with httpd; telegram sends with httpc
+        ssl,            %% httpc's https to Telegram
+        telemetry       %% telega times each call with it
     ]},
     {env, [{name, undefined}, {token, undefined}]},
     {modules, []},

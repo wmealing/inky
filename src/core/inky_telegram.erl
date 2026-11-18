@@ -26,23 +26,17 @@
 %% flaky network can't crash whatever was replying. Unprompted messages go
 %% through message_user (send/1), which also sends them one at a time.
 %%
-%% A send that fails on the connection, not with an answer from Telegram,
-%% rebuilds pe4kin's send pool and is tried once more (request/2). pe4kin
-%% sends over one pooled HTTP/2 connection with no keepalive pings, and
-%% after 20 minutes or so idle it is dead: every send then failed with
-%% {stream_error, closed} until a restart (Oct 22 to Nov 1 2026). Polling
-%% has its own connection, so messages kept arriving and went unanswered.
+%% The calls themselves are the Gleam module telegram (telega over httpc),
+%% which also retries a call that got no answer. The error is
+%% {refused, Code, Description} when Telegram said no, {failed, Reason} when
+%% it didn't answer, {crashed, {Class, Reason}} if the call raised,
+%% no_token without the `token' setting.
+%% Receiving is still pe4kin's (inky).
 
 -export([bot/0, owner/0, send/2, send_pre/2]).
 -export([send_keyboard/3, edit_keyboard/3, answer_callback/2, send_force_reply/2]).
 -export([send_status/2, edit_text/3, typing/1, send_photo/3, send_document/3]).
--ifdef(TEST).
--export([pre_parts/1, html_escape/1, markup/1, connection_lost/1]).
--endif.
 
-%% Telegram's cap is 4096 characters a message (longer is refused outright,
-%% "message is too long"); leave room for the tags.
--define(PRE_MAX, 4000).
 %% Where unprompted messages went before `owner_chat_id' was a setting.
 -define(DEFAULT_OWNER, 118403883).
 
@@ -57,20 +51,18 @@ owner() ->
 
 -spec send(integer(), unicode:chardata()) -> ok | {error, term()}.
 send(ChatId, Text) ->
-    deliver_parts(pre_parts(unicode:characters_to_binary(Text)),
-                  fun(Part) -> #{chat_id => ChatId, text => Part} end).
+    each_part(telegram:parts(bin(Text)),
+              fun(Part) -> message(ChatId, Part, false, no_markup) end).
 
 -spec send_pre(integer(), unicode:chardata()) -> ok | {error, term()}.
 send_pre(ChatId, Text) ->
-    deliver_parts(pre_parts(html_escape(unicode:characters_to_binary(Text))),
-                  fun(Part) -> #{chat_id => ChatId, parse_mode => <<"HTML">>,
-                                 text => <<"<pre>", Part/binary, "</pre>">>}
-                  end).
+    each_part(telegram:parts(telegram:html_escape(bin(Text))),
+              fun(Part) -> message(ChatId, <<"<pre>", Part/binary, "</pre>">>, true, no_markup) end).
 
 %% Every part is sent, in order; the first failure is the answer.
-deliver_parts(Parts, Msg) ->
+each_part(Parts, Send) ->
     lists:foldl(fun(Part, Acc) ->
-                        R = deliver(Msg(Part)),
+                        R = Send(Part),
                         case Acc of ok -> R; _ -> Acc end
                 end, ok, Parts).
 
@@ -78,145 +70,79 @@ deliver_parts(Parts, Msg) ->
 
 -spec send_keyboard(integer(), unicode:chardata(), rows()) -> ok | {error, term()}.
 send_keyboard(ChatId, Text, Rows) ->
-    deliver(#{chat_id => ChatId, text => unicode:characters_to_binary(Text),
-              reply_markup => markup(Rows)}).
+    message(ChatId, bin(Text), false, {buttons, rows(Rows)}).
 
 -spec edit_keyboard(integer(), integer(), rows()) -> ok | {error, term()}.
 edit_keyboard(ChatId, MessageId, Rows) ->
-    api(<<"editMessageReplyMarkup">>,
-        #{chat_id => ChatId, message_id => MessageId, reply_markup => markup(Rows)}).
+    call(edit_markup, fun(T) -> telegram:edit_keyboard(T, ChatId, MessageId, rows(Rows)) end).
 
 %% Telegram shows Text briefly over the chat, and wants an answer to every
 %% press (the button spins until it gets one), so Text may be empty.
 -spec answer_callback(binary(), unicode:chardata()) -> ok | {error, term()}.
 answer_callback(Id, Text) ->
-    api(<<"answerCallbackQuery">>,
-        #{callback_query_id => Id, text => unicode:characters_to_binary(Text)}).
+    call(answer_callback, fun(T) -> telegram:answer_callback(T, Id, bin(Text)) end).
 
 %% The answer comes back as an ordinary message whose reply_to_message is
 %% this one.
 -spec send_force_reply(integer(), unicode:chardata()) -> ok | {error, term()}.
 send_force_reply(ChatId, Text) ->
-    deliver(#{chat_id => ChatId, text => unicode:characters_to_binary(Text),
-              reply_markup => #{force_reply => true}}).
+    message(ChatId, bin(Text), false, force_reply).
 
 %% A message to be edited later: its id comes back.
 -spec send_status(integer(), unicode:chardata()) -> {ok, integer()} | {error, term()}.
 send_status(ChatId, Text) ->
-    case request(<<"sendMessage">>, #{chat_id => ChatId, text => unicode:characters_to_binary(Text)}) of
-        {ok, #{<<"message_id">> := Id}} -> {ok, Id};
-        Error -> failed(Error)
+    case request(fun(T) -> telegram:send_message(T, ChatId, bin(Text), false, no_markup) end) of
+        {ok, Id} -> {ok, Id};
+        Error -> failed(send_message, Error)
     end.
 
-%% Telegram refuses an edit that changes nothing; that's not worth a log line.
+%% An edit that changes nothing counts as done (telegram:edit_text/4).
 -spec edit_text(integer(), integer(), unicode:chardata()) -> ok | {error, term()}.
 edit_text(ChatId, MessageId, Text) ->
-    case request(<<"editMessageText">>, #{chat_id => ChatId, message_id => MessageId,
-                                         text => unicode:characters_to_binary(Text)}) of
-        {ok, _} -> ok;
-        {error, telegram, {400, _, <<"Bad Request: message is not modified", _/binary>>}} -> ok;
-        Error -> failed(Error)
-    end.
+    call(edit_text, fun(T) -> telegram:edit_text(T, ChatId, MessageId, bin(Text)) end).
 
 %% Shows "typing..." until the next message is sent, or about 5 seconds.
 -spec typing(integer()) -> ok | {error, term()}.
 typing(ChatId) ->
-    api(<<"sendChatAction">>, #{chat_id => ChatId, action => <<"typing">>}).
+    call(typing, fun(T) -> telegram:typing(T, ChatId) end).
 
-%% Telegram caps a caption at 1024 characters.
+%% Telegram caps a caption at 1024 characters (cut by telegram:send_photo/4).
 -spec send_photo(integer(), binary(), unicode:chardata()) -> ok | {error, term()}.
 send_photo(ChatId, Png, Caption) ->
-    api(<<"sendPhoto">>,
-        {multipart, [{<<"chat_id">>, integer_to_binary(ChatId)},
-                     {<<"caption">>, string:slice(unicode:characters_to_binary(Caption), 0, 1024)},
-                     {<<"photo">>, Png,
-                      {<<"form-data">>, [{<<"name">>, <<"photo">>}, {<<"filename">>, <<"chart.png">>}]},
-                      [{<<"content-type">>, <<"image/png">>}]}]}).
+    call(send_photo, fun(T) -> telegram:send_photo(T, ChatId, Png, bin(Caption)) end).
 
 %% Bots may send files up to 50 MB; the caller checks the size.
 -spec send_document(integer(), unicode:chardata(), binary()) -> ok | {error, term()}.
 send_document(ChatId, Name, Bytes) ->
-    api(<<"sendDocument">>,
-        {multipart, [{<<"chat_id">>, integer_to_binary(ChatId)},
-                     {<<"document">>, Bytes,
-                      {<<"form-data">>, [{<<"name">>, <<"document">>},
-                                         {<<"filename">>, unicode:characters_to_binary(Name)}]},
-                      [{<<"content-type">>, <<"application/octet-stream">>}]}]}).
+    call(send_document, fun(T) -> telegram:send_document(T, ChatId, bin(Name), Bytes) end).
 
-markup(Rows) ->
-    #{inline_keyboard => [[#{text => unicode:characters_to_binary(Label), callback_data => Data}
-                           || {Label, Data} <- Row] || Row <- Rows]}.
+message(ChatId, Text, Html, Markup) ->
+    call(send_message, fun(T) -> telegram:send_message(T, ChatId, Text, Html, Markup) end).
 
-deliver(Msg) ->
-    api(<<"sendMessage">>, Msg).
+%% Labels as binaries, as the Gleam side takes them.
+rows(Rows) ->
+    [[{bin(Label), Data} || {Label, Data} <- Row] || Row <- Rows].
 
-api(Method, Payload) ->
-    case request(Method, Payload) of
+call(What, Fun) ->
+    case request(Fun) of
         {ok, _} -> ok;
-        ok -> ok;
-        Error -> failed(Error)
+        Error -> failed(What, Error)
     end.
 
-%% pe4kin's answer, with one retry on a fresh pool if the connection failed.
-request(Method, Payload) ->
-    Result = call(Method, Payload),
-    case connection_lost(Result) of
-        true ->
-            io:format("TELEGRAM: ~s failed on the connection (~p), reconnecting~n",
-                      [Method, Result]),
-            reset_pool(),
-            call(Method, Payload);
-        false ->
-            Result
+%% No token (tests, a bare shell) fails at once, rather than asking
+%% Telegram and waiting out its answer.
+request(Fun) ->
+    case bin(inky_env:get([token], "")) of
+        <<>> -> {error, no_token};
+        Token ->
+            try Fun(Token)
+            catch Class:Reason -> {error, {crashed, {Class, Reason}}}
+            end
     end.
 
-%% Payload is a map for JSON, or {multipart, Parts} as pe4kin_http takes it.
-call(Method, Payload) ->
-    Body = case Payload of
-               {multipart, _} -> Payload;
-               _ -> {json, Payload}
-           end,
-    try pe4kin:api_call(bot(), Method, Body)
-    catch Class:Reason -> {error, crashed, {Class, Reason}}
-    end.
+failed(What, Error) ->
+    io:format("TELEGRAM: ~p failed: ~p~n", [What, Error]),
+    Error.
 
-%% A transport failure (or pe4kin crashing on gun_pool's no_connection_available),
-%% not an error Telegram answered with: those would only fail again.
--spec connection_lost(term()) -> boolean().
-connection_lost({error, http, _}) -> true;
-connection_lost({error, crashed, _}) -> true;
-connection_lost(_) -> false.
-
-%% One at a time: several processes may find the pool dead at once. (The
-%% lock id's second element is the holder, so it must be self().)
-reset_pool() ->
-    global:trans({{?MODULE, pool}, self()},
-                 fun() ->
-                         %% stop_pool/0 badmatches when there is no pool left to stop.
-                         try pe4kin_http:stop_pool() catch error:_ -> ok end,
-                         try pe4kin_http:start_pool()
-                         catch C:R -> io:format("TELEGRAM: pool restart failed: ~p:~p~n", [C, R])
-                         end
-                 end).
-
-failed(Error) ->
-    io:format("TELEGRAM: send failed: ~p~n", [Error]),
-    {error, Error}.
-
-%% Split between lines so each part fits one message.
-pre_parts(Escaped) ->
-    Lines = binary:split(Escaped, <<"\n">>, [global]),
-    {Parts, Last} = lists:foldl(
-                      fun(Line, {Done, Cur}) when byte_size(Cur) + byte_size(Line) > ?PRE_MAX,
-                                                    Cur =/= <<>> ->
-                              {[Cur | Done], Line};
-                         (Line, {Done, <<>>}) ->
-                              {Done, Line};
-                         (Line, {Done, Cur}) ->
-                              {Done, <<Cur/binary, "\n", Line/binary>>}
-                      end, {[], <<>>}, Lines),
-    lists:reverse([Last | Parts]).
-
-html_escape(Text) ->
-    lists:foldl(fun({From, To}, T) -> binary:replace(T, From, To, [global]) end,
-                Text, [{<<"&">>, <<"&amp;">>}, {<<"<">>, <<"&lt;">>}, {<<">">>, <<"&gt;">>}]).
+bin(Chars) ->
+    unicode:characters_to_binary(Chars).

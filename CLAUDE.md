@@ -13,6 +13,12 @@ documentation; this file is the map, the rules and the cross-cutting gotchas.
 Gleam has recently been introduced and any code that can be written in gleam should
 be written in gleam.
 
+Gleam lives in `gleam/` and is compiled to Erlang source by `scripts/gleam-gen.sh`
+(rebar3's pre-compile hook): inky's modules into `src/gleam/`, each Hex package
+(gleam_stdlib, telega and what it needs) into `src/gleam/deps/<package>/`. The output
+is committed, since the NUC builds without Hex. A Gleam package that is really a rebar3
+one (telega's `telemetry`) goes in `rebar.config` instead.
+
 ## Commands
 
 ```bash
@@ -172,8 +178,9 @@ tomorrow?") is first split by `inky_split` into parts answered separately. Detai
 
 **Shared APIs** (use these rather than re-rolling them):
 - `inky_telegram`: `send/2`, `send_pre/2` (monospace, split under Telegram's cap),
-  `owner/0`, `bot/0`. Never raises; rebuilds pe4kin's send pool and retries once when
-  its idle HTTP/2 connection has died. Unprompted messages go via
+  `owner/0`, `bot/0`. Never raises. Sending goes through the Gleam `telegram` module
+  (telega's typed API over httpc, `telegram_ffi.erl` for the HTTP); receiving is
+  still pe4kin's. Unprompted messages go via
   `message_user:send/2` (async, ordered, logged with a label).
 - `inky_env:get([section, key, ...], Default)`: settings through nested
   proplists/maps, read fresh each call; `undefined` counts as unset.
