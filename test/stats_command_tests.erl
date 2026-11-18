@@ -11,6 +11,11 @@ report_test() ->
                  stats_report:report({ok, Host}, [{<<"inky">>, up, <<>>}, {<<"speech">>, up, <<>>}],
                                      Crashes)).
 
+%% /stats takes nothing after the name.
+handle_test() ->
+    ?assertEqual(pass, stats_command:handle(<<"/stats host">>, #{})),
+    ?assertEqual(pass, stats_command:handle(<<"/statsx">>, #{})).
+
 not_up_test() ->
     R = stats_report:report({error, <<"not_running">>},
                             [{<<"inky">>, up, <<>>},

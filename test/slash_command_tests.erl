@@ -18,9 +18,3 @@ parse_test_() ->
      ?_assertEqual({error, nil}, P(<<"/tv">>)),
      ?_assertEqual({error, nil}, P(<<>>))].
 
-%% /remote and /stats take nothing after the name.
-bare_only_test_() ->
-    [?_assertMatch({reply_keyboard, _, _}, home_remote:handle(<<"/remote@inky_bot">>, #{})),
-     ?_assertEqual(pass, home_remote:handle(<<"/remote tv">>, #{})),
-     ?_assertEqual(pass, stats_command:handle(<<"/stats host">>, #{})),
-     ?_assertEqual(pass, stats_command:handle(<<"/statsx">>, #{}))].

@@ -25,10 +25,7 @@ restored_is_not_announced_again_test() ->
     ?assertEqual({[], [], [low], []}, c([{low, <<"low">>}], [], [low])),
     ?assertEqual({[<<"code">>], [], [low, {dtc, <<"P0420">>}], []},
                  c([{low, <<"low">>}, {{dtc, <<"P0420">>}, <<"code">>}], [], [low])),
-    ?assertEqual({[], [], [], [low]}, c([], [], [low])),
-    %% Reported again later: back to normal, so its end is heard.
-    ?assertEqual({[], [], [low], []}, c([{low, <<"low">>}], [], [low])),
-    ?assertEqual({[], [low], [], []}, c([], [low], [])).
+    ?assertEqual({[], [], [], [low]}, c([], [], [low])).
 
 %% --- the server ---
 

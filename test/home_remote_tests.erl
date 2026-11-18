@@ -44,14 +44,12 @@ pages_test() ->
           end || {_, D} <- Bs]
      end || Page <- Pages].
 
+%% How the name itself is matched is slash_command's (slash_command_tests).
 handle_test_() ->
     [?_assertMatch({reply_keyboard, _, _}, home_remote:handle(<<"/remote">>, #{})),
      ?_assertMatch({reply_keyboard, _, _}, home_remote:handle(<<" /Remote@inky_bot ">>, #{})),
      ?_assertEqual(pass, home_remote:handle(<<"/remote tv">>, #{})),
-     ?_assertEqual(pass, home_remote:handle(<<"/tv remote">>, #{})),
-     ?_assertEqual(pass, home_remote:handle(<<"/remote@">>, #{})),
-     ?_assertEqual(pass, home_remote:handle(<<"/remote@inky bot">>, #{})),
-     ?_assertEqual(pass, home_remote:handle(<<"/remotex">>, #{}))].
+     ?_assertEqual(pass, home_remote:handle(<<"/tv remote">>, #{}))].
 
 reply_test() ->
     ?assertEqual(pass, home_remote:reply(<<"hi">>, #{reply_to => undefined})),
