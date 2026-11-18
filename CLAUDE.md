@@ -240,8 +240,9 @@ naming is `track_chat`, the inventory `device_tool` (`/devices`), "who's home"
 - Car (`elm327` over a raw RFCOMM socket, `obd` decoding, `car` sessions,
   `car_sensor` scheduling and alerts, `car_command` for `/car`): an ELM327 Bluetooth
   OBD-II dongle in the RAV4. Parked: the 12V battery only; running: data and fault codes.
-- Smart plugs (`tuya_plug` over `tuya`, the Tuya local protocol 3.3-3.5; `tuya_sensor`,
-  `tuya_controller`, `tuya_command` for `/plug` and "turn off the <name>"). Named by
+- Smart plugs (`tuya_plug` over `tuya`, the Tuya local protocol 3.3-3.5, and
+  `tuya_command` for `/plug` and "turn off the <name>", all Gleam; `tuya_sensor` and
+  `tuya_controller` are Erlang, as plugins must declare a behaviour). Named by
   their `/devices` name (found by MAC). Each needs its id and local key from Tuya's
   cloud (`sys.config.example`).
 - Samsung washer/dryer (`smartthings`, `smartthings_auth` for the rotating OAuth

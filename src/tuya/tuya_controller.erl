@@ -17,7 +17,7 @@ actions() ->
                <<"properties">> =>
                    #{<<"device">> => #{<<"type">> => <<"string">>,
                                        <<"description">> => <<"Which plug, by name.">>,
-                                       <<"enum">> => [N || #{name := N} <- tuya_plug:all()]},
+                                       <<"enum">> => tuya_plug:names()},
                      <<"usb">> => #{<<"type">> => <<"boolean">>,
                                     <<"description">> => <<"Switch its USB ports rather than the outlet.">>}},
                <<"required">> => [<<"device">>]},
@@ -28,8 +28,8 @@ actions() ->
 %% on?" gets the sensor, not the switch.
 matches(Content) ->
     Thing = re:run(Content, "\\b(plugs?|sockets?|usb)\\b", [unicode]) =/= nomatch
-        orelse lists:any(fun(#{name := N}) -> binary:match(Content, string:lowercase(N)) =/= nomatch end,
-                         tuya_plug:all()),
+        orelse lists:any(fun(N) -> binary:match(Content, string:lowercase(N)) =/= nomatch end,
+                         tuya_plug:names()),
     Verb = re:run(Content, "\\b(turn|switch|power|cut|on|off)\\b", [unicode]) =/= nomatch,
     Thing andalso Verb.
 

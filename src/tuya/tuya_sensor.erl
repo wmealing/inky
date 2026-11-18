@@ -21,7 +21,7 @@ read_timeout() -> 10000.
 
 %% The plugs' names too, so "is the heater on?" offers this.
 keywords() ->
-    Names = [string:lowercase(N) || #{name := N} <- tuya_plug:all()],
+    Names = [string:lowercase(N) || N <- tuya_plug:names()],
     [<<"plug">>, <<"socket">>, <<"switch">>, <<"watts">>, <<"power">> | Names].
 
 init() ->

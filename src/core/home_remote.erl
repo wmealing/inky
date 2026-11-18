@@ -47,9 +47,9 @@ act({show_page, tv}) ->
         false -> {answer, bravia_command:run(help)}
     end;
 act({show_page, plugs}) ->
-    case tuya_plug:all() of
+    case tuya_plug:names() of
         [] -> {answer, tuya_command:overview()};
-        Plugs -> {answer, <<>>, home_remote_pages:plugs([N || #{name := N} <- Plugs])}
+        Names -> {answer, <<>>, home_remote_pages:plugs(Names)}
     end;
 act({show_page, hub}) ->
     case track:address(google_cast) of
@@ -63,7 +63,7 @@ act({show_page, laundry}) ->
         {error, Why} -> {answer, Why}
     end;
 act({plug_status, I}) ->
-    with_plug(I, fun(Name) -> {answer, plug_status(Name)} end);
+    with_plug(I, fun(Name) -> {answer, tuya_command:report(Name)} end);
 act({plug, I, On}) ->
     with_plug(I, fun(Name) -> {answer, plug_switch(Name, false, On)} end);
 act({usb, I, On}) ->
@@ -101,20 +101,9 @@ plug_switch(Name, Usb, On) ->
     text(inky_controllers:perform({tuya_controller, Action,
                                    #{<<"device">> => Name, <<"usb">> => Usb}})).
 
-plug_status(Name) ->
-    case tuya_plug:find(Name) of
-        {ok, Plug} ->
-            case tuya_plug:status(Plug) of
-                {ok, S} -> tuya_command:describe(Name, S);
-                {error, Why} -> iolist_to_binary([Name, ": ", tuya_command:problem(Why)])
-            end;
-        {error, Why} ->
-            tuya_command:problem(Why)
-    end.
-
 %% The plug at position I of a fresh list, by its name.
 with_plug(I, Fun) ->
-    Names = [N || #{name := N} <- tuya_plug:all()],
+    Names = tuya_plug:names(),
     case I < length(Names) of
         true -> Fun(lists:nth(I + 1, Names));
         false -> stale()
