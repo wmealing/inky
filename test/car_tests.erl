@@ -112,10 +112,20 @@ fake_link_test_() ->
              {ok, S} = socket:open(inet, stream, tcp),
              ok = socket:connect(S, #{family => inet, addr => {127, 0, 0, 1}, port => Port}),
              [?_assertEqual({error, timeout}, elm327:command(S, <<"LATE">>, 100)),
-              ?_test(timer:sleep(300)),
+              ?_test(late_reply_waiting(S)),
               ?_assertEqual({ok, <<"14.2V">>}, elm327:command(S, <<"ATRV">>)),
               ?_assertEqual({ok, <<"7E8 04 41 0C 1A F8">>}, elm327:command(S, <<"010C">>))]
      end}.
+
+%% Until the late reply, prompt and all, is in the socket, unread: what
+%% the next command's drain has to throw away. (A fixed sleep here lost the
+%% race when the suite ran in parallel and the fake replied late.)
+late_reply_waiting(S) ->
+    {ok, Waiting} = socket:recv(S, 0, [peek], 5000),
+    case binary:match(Waiting, <<">">>) of
+        nomatch -> timer:sleep(10), late_reply_waiting(S);
+        _ -> ok
+    end.
 
 fake() ->
     {ok, L} = gen_tcp:listen(0, [binary, {active, false}, {ip, {127, 0, 0, 1}}]),
@@ -127,7 +137,7 @@ fake() ->
 
 elm(C) ->
     case gen_tcp:recv(C, 0) of
-        {ok, <<"LATE\r">>} -> timer:sleep(200), gen_tcp:send(C, <<"LATE REPLY\r\r>">>);
+        {ok, <<"LATE\r">>} -> timer:sleep(500), gen_tcp:send(C, <<"LATE REPLY\r\r>">>);
         {ok, <<"ATRV\r">>} -> gen_tcp:send(C, <<"14.2V\r\r>">>);
         {ok, <<"010C\r">>} -> gen_tcp:send(C, <<"7E8 04 41 0C 1A F8 \r\r>">>);
         {ok, _} -> gen_tcp:send(C, <<"?\r\r>">>)
