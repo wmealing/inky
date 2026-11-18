@@ -202,6 +202,7 @@ pub fn problem(why: Problem) -> String {
   case why {
     tuya_plug.Device(tuya.Connect(_)) ->
       "not answering: is it plugged in and on the Wi-Fi?"
+    tuya_plug.NoUsb -> "it has no USB ports."
     tuya_plug.NoAddress ->
       "I don't know its address yet: the tracker hasn't seen it."
     tuya_plug.Device(tuya.NoVersionAnswered) ->

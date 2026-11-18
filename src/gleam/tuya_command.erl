@@ -29,6 +29,9 @@ problem(Why) ->
         {device, {connect, _}} ->
             ~"not answering: is it plugged in and on the Wi-Fi?";
 
+        no_usb ->
+            ~"it has no USB ports.";
+
         no_address ->
             ~"I don't know its address yet: the tracker hasn't seen it.";
 

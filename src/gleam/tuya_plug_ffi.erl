@@ -2,9 +2,9 @@
 
 %% tuya_plug.gleam's view of inky: the plugs in the settings, as
 %% tuya_plug's Configured, and what the tracker calls each; and a fresh
-%% reading for tuya_command after a switch.
+%% reading for tuya_command after a switch, and tuya_sensor's last one.
 
--export([configured/0, tracked/1, poll_sensor/0]).
+-export([configured/0, tracked/1, poll_sensor/0, last_reading/0]).
 
 %% Entries without a mac, id and key are skipped.
 configured() ->
@@ -40,3 +40,11 @@ bin(V) -> unicode:characters_to_binary(V).
 poll_sensor() ->
     try inky_sensor_server:poll_now(tuya_sensor) catch exit:_ -> ok end,
     nil.
+
+last_reading() ->
+    try maps:get(reading, inky_sensor_server:info(tuya_sensor), []) of
+        Reading when is_list(Reading) -> Reading;
+        _ -> []
+    catch
+        exit:_ -> []
+    end.

@@ -60,6 +60,7 @@ pub type Outlet {
 
 pub type Problem {
   NoAddress
+  NoUsb
   Unknown(String)
   Ambiguous(List(String))
   UnexpectedDps(String)
@@ -106,6 +107,18 @@ pub fn all() -> List(Plug) {
 
 pub fn names() -> List(String) {
   list.map(all(), fn(plug) { plug.name })
+}
+
+/// Each plug's name and whether it has USB ports, as tuya_sensor last read
+/// them: one it hasn't read yet counts as having none.
+pub fn usb_ports() -> List(#(String, Bool)) {
+  let read = last_reading()
+  list.map(names(), fn(name) {
+    case list.key_find(read, name) {
+      Ok(Ok(Status(usb: Some(_), ..))) -> #(name, True)
+      _ -> #(name, False)
+    }
+  })
 }
 
 /// The plug a name typed in chat means: the best match (track:name_match/2)
@@ -159,13 +172,20 @@ pub fn statuses() -> List(#(String, Result(Status, Problem))) {
   })
 }
 
-/// Switch the outlet or the USB ports, then read it back.
+/// Switch the outlet or the USB ports, then read it back. USB is asked
+/// about first, as only some plugs have it, and dp 2 may be something else
+/// on the others.
 pub fn set(plug: Plug, outlet: Outlet, on: Bool) -> Result(Status, Problem) {
   use device <- result.try(device(plug))
-  let dp = case outlet {
-    Main -> "1"
-    Usb -> "2"
-  }
+  use dp <- result.try(case outlet {
+    Main -> Ok("1")
+    Usb ->
+      case status(plug) {
+        Ok(Status(usb: Some(_), ..)) -> Ok("2")
+        Ok(_) -> Error(NoUsb)
+        Error(why) -> Error(why)
+      }
+  })
   use _ <- result.try(
     tuya.set(device, [#(dp, json.bool(on))]) |> result.map_error(Device),
   )
@@ -219,6 +239,9 @@ fn configured() -> List(Configured)
 /// Its /devices name and address, if the tracker knows it by name.
 @external(erlang, "tuya_plug_ffi", "tracked")
 fn tracked(mac: String) -> Option(#(String, Option(String)))
+
+@external(erlang, "tuya_plug_ffi", "last_reading")
+fn last_reading() -> List(#(String, Result(Status, Problem)))
 
 @external(erlang, "track", "name_match")
 fn name_match(query: String, names: List(String)) -> Match

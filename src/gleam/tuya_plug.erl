@@ -1,6 +1,6 @@
 -module(tuya_plug).
 -compile([no_auto_import, nowarn_ignored, nowarn_unused_vars, nowarn_unused_function, nowarn_nomatch, inline]).
--export([all/0, names/0, pick/2, find/1, parse/1, status/1, statuses/0, set/3]).
+-export([all/0, names/0, usb_ports/0, pick/2, find/1, parse/1, status/1, statuses/0, set/3]).
 -export_type([plug/0, status/0, energy/0, outlet/0, problem/0, configured/0, match/0]).
 -moduledoc(~" The Tuya smart plugs (Arlec Grid Connect PC191HA, PC192HA), by name,
  through their local protocol (tuya). tuya_sensor reads them all,
@@ -33,7 +33,7 @@
 
 -type outlet() :: main | usb.
 
--type problem() :: no_address | {unknown, binary()} | {ambiguous, list(binary())} | {unexpected_dps, binary()} | {not_answered, binary()} | {device, tuya:error()}.
+-type problem() :: no_address | no_usb | {unknown, binary()} | {ambiguous, list(binary())} | {unexpected_dps, binary()} | {not_answered, binary()} | {device, tuya:error()}.
 
 -type configured() :: {configured, binary(), gleam@option:option(binary()), gleam@option:option(binary()), binary(), binary(), gleam@option:option(binary())}.
 
@@ -60,6 +60,21 @@ all() ->
 names() ->
     gleam@list:map(all(), fun(Plug) ->
         erlang:element(2, Plug)
+    end).
+
+-spec usb_ports() -> list({binary(), boolean()}).
+-doc(~" Each plug's name and whether it has USB ports, as tuya_sensor last read
+ them: one it hasn't read yet counts as having none.").
+usb_ports() ->
+    Read = tuya_plug_ffi:last_reading(),
+    gleam@list:map(names(), fun(Name) ->
+        case gleam@list:key_find(Read, Name) of
+            {ok, {ok, {status, _, {some, _}, _}}} ->
+                {Name, true};
+
+            _ ->
+                {Name, false}
+        end
     end).
 
 -spec pick(binary(), list(plug())) -> {ok, plug()} | {error, problem()}.
@@ -99,7 +114,7 @@ pick(Query, Plugs) ->
 find(Query) ->
     pick(Query, all()).
 
--spec point(gleam@dict:dict(GAE, gleam@dynamic:dynamic_()), GAE, gleam@dynamic@decode:decoder(GDC)) -> gleam@option:option(GDC).
+-spec point(gleam@dict:dict(GAK, gleam@dynamic:dynamic_()), GAK, gleam@dynamic@decode:decoder(GDW)) -> gleam@option:option(GDW).
 point(Dps, Dp, Decoder) ->
     _pipe = gleam_stdlib:map_get(Dps, Dp),
     _pipe@1 = gleam@result:'try'(_pipe, fun(V) ->
@@ -175,23 +190,35 @@ statuses() ->
     end).
 
 -spec set(plug(), outlet(), boolean()) -> {ok, status()} | {error, problem()}.
--doc(~" Switch the outlet or the USB ports, then read it back.").
+-doc(~" Switch the outlet or the USB ports, then read it back. USB is asked
+ about first, as only some plugs have it, and dp 2 may be something else
+ on the others.").
 set(Plug, Outlet, On) ->
     gleam@result:'try'(device(Plug), fun(Device) ->
-        Dp = case Outlet of
+        gleam@result:'try'(case Outlet of
             main ->
-                ~"1";
+                {ok, ~"1"};
 
             usb ->
-                ~"2"
-        end,
-        gleam@result:'try'(begin
-            _pipe = tuya:set(Device, [{Dp, gleam@json:bool(On)}]),
-            gleam@result:map_error(_pipe, fun(_value) ->
-                {device, _value}
+                case status(Plug) of
+                    {ok, {status, _, {some, _}, _}} ->
+                        {ok, ~"2"};
+
+                    {ok, _} ->
+                        {error, no_usb};
+
+                    {error, Why} ->
+                        {error, Why}
+                end
+        end, fun(Dp) ->
+            gleam@result:'try'(begin
+                _pipe = tuya:set(Device, [{Dp, gleam@json:bool(On)}]),
+                gleam@result:map_error(_pipe, fun(_value) ->
+                    {device, _value}
+                end)
+            end, fun(_) ->
+                status(Plug)
             end)
-        end, fun(_) ->
-            status(Plug)
         end)
     end).
 

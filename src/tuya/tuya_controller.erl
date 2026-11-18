@@ -19,7 +19,7 @@ actions() ->
                                        <<"description">> => <<"Which plug, by name.">>,
                                        <<"enum">> => tuya_plug:names()},
                      <<"usb">> => #{<<"type">> => <<"boolean">>,
-                                    <<"description">> => <<"Switch its USB ports rather than the outlet.">>}},
+                                    <<"description">> => <<"Switch its USB ports rather than the outlet (only some plugs have them).">>}},
                <<"required">> => [<<"device">>]},
     [#{name => <<"on">>, description => <<"Turn it on.">>, parameters => Params},
      #{name => <<"off">>, description => <<"Turn it off.">>, parameters => Params}].

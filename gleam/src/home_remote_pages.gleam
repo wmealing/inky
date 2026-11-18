@@ -152,21 +152,26 @@ pub fn hub() -> List(List(Button)) {
   ]
 }
 
-/// A row per plug: its name (pressed, its status), on, off; then a row for
-/// its USB ports (only some plugs have them: the others say so).
-pub fn plugs(names: List(String)) -> List(List(Button)) {
-  listed(names, fn(i, name) {
-    [
-      [
-        #(name, data("r:pl:", i, "s")),
-        #("On", data("r:pl:", i, "on")),
-        #("Off", data("r:pl:", i, "off")),
-      ],
-      [
-        #("USB on", data("r:pu:", i, "on")),
-        #("USB off", data("r:pu:", i, "off")),
-      ],
+/// A row per plug: its name (pressed, its status), on, off; then, for a
+/// plug with USB ports, a row for them. Plugs come as #(Name, HasUsb).
+pub fn plugs(plugs: List(#(String, Bool))) -> List(List(Button)) {
+  listed(plugs, fn(i, plug) {
+    let #(name, usb) = plug
+    let outlet = [
+      #(name, data("r:pl:", i, "s")),
+      #("On", data("r:pl:", i, "on")),
+      #("Off", data("r:pl:", i, "off")),
     ]
+    case usb {
+      True -> [
+        outlet,
+        [
+          #("USB on", data("r:pu:", i, "on")),
+          #("USB off", data("r:pu:", i, "off")),
+        ],
+      ]
+      False -> [outlet]
+    }
   })
 }
 
@@ -203,8 +208,8 @@ pub fn action_name(do: MachineAction) -> String {
 }
 
 fn listed(
-  items: List(String),
-  rows: fn(Int, String) -> List(List(Button)),
+  items: List(a),
+  rows: fn(Int, a) -> List(List(Button)),
 ) -> List(List(Button)) {
   items
   |> list.take(max_listed)

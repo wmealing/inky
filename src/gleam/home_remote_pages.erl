@@ -192,7 +192,7 @@ hub() ->
 data(Prefix, I, Suffix) ->
     <<<<<<Prefix/binary, (erlang:integer_to_binary(I))/binary>>/binary, ":"/utf8>>/binary, Suffix/binary>>.
 
--spec listed(list(binary()), fun((integer(), binary()) -> list(list({binary(), binary()})))) -> list(list({binary(), binary()})).
+-spec listed(list(EJV), fun((integer(), EJV) -> list(list({binary(), binary()})))) -> list(list({binary(), binary()})).
 listed(Items, Rows) ->
     _pipe = Items,
     _pipe@1 = gleam@list:take(_pipe, 15),
@@ -202,12 +202,20 @@ listed(Items, Rows) ->
     _pipe@3 = lists:append(_pipe@2),
     lists:append(_pipe@3, [back()]).
 
--spec plugs(list(binary())) -> list(list({binary(), binary()})).
--doc(~" A row per plug: its name (pressed, its status), on, off; then a row for
- its USB ports (only some plugs have them: the others say so).").
-plugs(Names) ->
-    listed(Names, fun(I, Name) ->
-        [[{Name, data(~"r:pl:", I, ~"s")}, {~"On", data(~"r:pl:", I, ~"on")}, {~"Off", data(~"r:pl:", I, ~"off")}], [{~"USB on", data(~"r:pu:", I, ~"on")}, {~"USB off", data(~"r:pu:", I, ~"off")}]]
+-spec plugs(list({binary(), boolean()})) -> list(list({binary(), binary()})).
+-doc(~" A row per plug: its name (pressed, its status), on, off; then, for a
+ plug with USB ports, a row for them. Plugs come as #(Name, HasUsb).").
+plugs(Plugs) ->
+    listed(Plugs, fun(I, Plug) ->
+        {Name, Usb} = Plug,
+        Outlet = [{Name, data(~"r:pl:", I, ~"s")}, {~"On", data(~"r:pl:", I, ~"on")}, {~"Off", data(~"r:pl:", I, ~"off")}],
+        case Usb of
+            true ->
+                [Outlet, [{~"USB on", data(~"r:pu:", I, ~"on")}, {~"USB off", data(~"r:pu:", I, ~"off")}]];
+
+            false ->
+                [Outlet]
+        end
     end).
 
 -spec laundry(list(binary())) -> list(list({binary(), binary()})).

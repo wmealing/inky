@@ -47,9 +47,9 @@ act({show_page, tv}) ->
         false -> {answer, bravia_command:run(help)}
     end;
 act({show_page, plugs}) ->
-    case tuya_plug:names() of
+    case tuya_plug:usb_ports() of
         [] -> {answer, tuya_command:overview()};
-        Names -> {answer, <<>>, home_remote_pages:plugs(Names)}
+        Plugs -> {answer, <<>>, home_remote_pages:plugs(Plugs)}
     end;
 act({show_page, hub}) ->
     case track:address(google_cast) of

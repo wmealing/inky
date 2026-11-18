@@ -29,10 +29,18 @@ confirm_test() ->
     ?assertEqual(<<"Yes, stop Washer">>, Yes),
     ?assertEqual({ok, {machine, 1, stop}}, home_remote_pages:parse(Data)).
 
+%% The USB row only for a plug that has USB ports; indexes stay each
+%% plug's place in the list.
+plugs_usb_test() ->
+    ?assertEqual([[{<<"lamp">>, <<"r:pl:0:s">>}, {<<"On">>, <<"r:pl:0:on">>}, {<<"Off">>, <<"r:pl:0:off">>}],
+                  [{<<"desk">>, <<"r:pl:1:s">>}, {<<"On">>, <<"r:pl:1:on">>}, {<<"Off">>, <<"r:pl:1:off">>}],
+                  [{<<"USB on">>, <<"r:pu:1:on">>}, {<<"USB off">>, <<"r:pu:1:off">>}]],
+                 lists:droplast(home_remote_pages:plugs([{<<"lamp">>, false}, {<<"desk">>, true}]))).
+
 %% Every button parses back (here, or as the TV's), and fits Telegram's limits.
 pages_test() ->
-    Names = [<<"plug ", (integer_to_binary(N))/binary>> || N <- lists:seq(1, 40)],
-    Pages = [home_remote_pages:home(), home_remote_pages:hub(), home_remote_pages:plugs(Names),
+    Plugs = [{<<"plug ", (integer_to_binary(N))/binary>>, N rem 2 =:= 0} || N <- lists:seq(1, 40)],
+    Pages = [home_remote_pages:home(), home_remote_pages:hub(), home_remote_pages:plugs(Plugs),
              home_remote_pages:laundry([<<"Dryer">>, <<"Washer">>]),
              home_remote_pages:confirm(1, start, <<"Washer">>)],
     [begin
