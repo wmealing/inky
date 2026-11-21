@@ -59,7 +59,7 @@ default_config() ->
 defaults() ->
     track_infer_ffi:config_term(default_config()).
 
--spec since(FLS, FLS, gleam@option:option(integer()), integer()) -> gleam@option:option(integer()).
+-spec since(FVV, FVV, gleam@option:option(integer()), integer()) -> gleam@option:option(integer()).
 since(Old, New, Since, Now) ->
     case {Old =:= New, Since} of
         {true, none} ->
@@ -160,7 +160,7 @@ room_beacon(Evidence, Prev, Event, Now, Cfg) ->
             end
     end.
 
--spec newest_first(list(FLL), fun((FLL) -> integer())) -> list(FLL).
+-spec newest_first(list(FVO), fun((FVO) -> integer())) -> list(FVO).
 -doc(~" Newest first by At; among equals, the later in the list first.").
 newest_first(Items, At) ->
     _pipe = Items,

@@ -94,7 +94,7 @@ index(Kind, N) ->
     end.
 
 act({key, Key}) -> {answer, bravia_command:run({key, Key, 1})};
-act({volume, Step}) -> {answer, bravia_command:run({volume, Step})};
+act({volume, Step}) -> {answer, bravia_command:run({volume_by, binary_to_integer(Step)})};
 act({power, On}) -> {answer, bravia_command:run({power, On})};
 act(status) -> {answer, bravia_command:run(status)};
 act(type) -> {ask, <<>>, prompt()};

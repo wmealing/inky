@@ -192,7 +192,7 @@ hub() ->
 data(Prefix, I, Suffix) ->
     <<<<<<Prefix/binary, (erlang:integer_to_binary(I))/binary>>/binary, ":"/utf8>>/binary, Suffix/binary>>.
 
--spec listed(list(EQO), fun((integer(), EQO) -> list(list({binary(), binary()})))) -> list(list({binary(), binary()})).
+-spec listed(list(FAR), fun((integer(), FAR) -> list(list({binary(), binary()})))) -> list(list({binary(), binary()})).
 listed(Items, Rows) ->
     _pipe = Items,
     _pipe@1 = gleam@list:take(_pipe, 15),

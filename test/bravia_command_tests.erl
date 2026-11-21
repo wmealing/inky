@@ -15,8 +15,8 @@ parse_test_() ->
      ?_assertEqual({mute, false}, p(<<"unmute">>)),
      ?_assertEqual(volume_status, p(<<"volume">>)),
      ?_assertEqual({volume, 20}, p(<<"volume 20">>)),
-     ?_assertEqual({volume, <<"+5">>}, p(<<"volume up">>)),
-     ?_assertEqual({volume, <<"-10">>}, p(<<"vol down 10">>)),
+     ?_assertEqual({volume_by, 5}, p(<<"volume up">>)),
+     ?_assertEqual({volume_by, -10}, p(<<"vol down 10">>)),
      ?_assertEqual({unknown, <<"volume 200">>}, p(<<"volume 200">>)),
      ?_assertEqual({unknown, <<"volume loud">>}, p(<<"volume loud">>)),
      ?_assertEqual(inputs, p(<<"inputs">>)),
@@ -31,7 +31,7 @@ parse_test_() ->
      ?_assertEqual({key, <<"ChannelUp">>, 1}, p(<<"channel up">>)),
      ?_assertEqual({key, <<"mediaaudiotrack">>, 1}, p(<<"key MediaAudioTrack">>)),
      ?_assertEqual(keys, p(<<"keys">>)),
-     ?_assertEqual({type, <<"stranger things">>}, p(<<"type Stranger Things">>)),
+     ?_assertEqual({type, <<"Stranger Things">>}, p(<<"type Stranger Things">>)),
      ?_assertEqual({unknown, <<"type">>}, p(<<"type">>)),
      ?_assertEqual({unknown, <<"down 50">>}, p(<<"down 50">>)),
      ?_assertEqual({unknown, <<"pause now">>}, p(<<"pause now">>)),
@@ -39,13 +39,17 @@ parse_test_() ->
 
 match_key_test() ->
     Keys = [{<<"Play">>, <<"p">>}, {<<"ChannelUp">>, <<"cu">>}, {<<"PowerOff">>, <<"po">>}],
-    ?assertEqual({ok, <<"ChannelUp">>, <<"cu">>}, bravia_command:match_key(<<"channel up">>, Keys)),
-    ?assertEqual({ok, <<"Play">>, <<"p">>}, bravia_command:match_key(<<"play">>, Keys)),
-    ?assertEqual(not_found, bravia_command:match_key(<<"power">>, Keys)).
+    ?assertEqual({ok, {<<"ChannelUp">>, <<"cu">>}}, bravia_command:match_key(<<"channel up">>, Keys)),
+    ?assertEqual({ok, {<<"Play">>, <<"p">>}}, bravia_command:match_key(<<"play">>, Keys)),
+    ?assertEqual({error, nil}, bravia_command:match_key(<<"power">>, Keys)).
+
+%% bravia_command's TvInput and TvApp.
+-record(tv_input, {title, uri, connected}).
+-record(tv_app, {title, uri}).
 
 %% The TV's own inputs, as it lists them.
 inputs() ->
-    [#{title => T, uri => U, connected => false}
+    [#tv_input{title = T, uri = U, connected = false}
      || {T, U} <- [{<<"HDMI 1">>, <<"extInput:hdmi?port=1">>}, {<<"HDMI 2">>, <<"extInput:hdmi?port=2">>},
                    {<<"HDMI 3/ARC">>, <<"extInput:hdmi?port=3">>}, {<<"HDMI 4">>, <<"extInput:hdmi?port=4">>},
                    {<<"Video">>, <<"extInput:composite?port=1">>},
@@ -53,7 +57,7 @@ inputs() ->
 
 match_input_test_() ->
     U = fun(Name) -> case bravia_command:match_input(Name, inputs()) of
-                         {ok, #{uri := X}} -> X;
+                         {found, #tv_input{uri = X}} -> X;
                          Other -> Other
                      end end,
     [?_assertEqual(<<"extInput:hdmi?port=2">>, U(<<"hdmi 2">>)),
@@ -64,11 +68,11 @@ match_input_test_() ->
      ?_assertMatch({ambiguous, [_, _, _, _]}, U(<<"hdmi">>))].
 
 match_app_test() ->
-    Apps = [#{title => <<"Netflix">>, uri => <<"n">>}, #{title => <<"YouTube">>, uri => <<"y">>},
-            #{title => <<"YouTube Kids">>, uri => <<"yk">>}],
-    ?assertMatch({ok, #{uri := <<"n">>}}, bravia_command:match_app(<<"netflix">>, Apps)),
-    ?assertMatch({ok, #{uri := <<"y">>}}, bravia_command:match_app(<<"youtube">>, Apps)),  %% exact wins
-    ?assertMatch({ok, #{uri := <<"yk">>}}, bravia_command:match_app(<<"kids">>, Apps)).
+    Apps = [#tv_app{title = <<"Netflix">>, uri = <<"n">>}, #tv_app{title = <<"YouTube">>, uri = <<"y">>},
+            #tv_app{title = <<"YouTube Kids">>, uri = <<"yk">>}],
+    ?assertMatch({found, #tv_app{uri = <<"n">>}}, bravia_command:match_app(<<"netflix">>, Apps)),
+    ?assertMatch({found, #tv_app{uri = <<"y">>}}, bravia_command:match_app(<<"youtube">>, Apps)),  %% exact wins
+    ?assertMatch({found, #tv_app{uri = <<"yk">>}}, bravia_command:match_app(<<"kids">>, Apps)).
 
 not_for_us_test() ->
     ?assertEqual(pass, bravia_command:handle(<<"/tvs">>, #{})),
@@ -76,6 +80,5 @@ not_for_us_test() ->
 
 %% What reaches the TV keeps its case and inner spacing.
 typed_test_() ->
-    [?_assertEqual(<<"Stranger Things">>, bravia_command:typed(<<"type Stranger Things">>)),
-     ?_assertEqual(<<"a  b">>, bravia_command:typed(<<"  Type   a  b ">>)),
-     ?_assertEqual(<<"café"/utf8>>, bravia_command:typed(<<"type café"/utf8>>))].
+    [?_assertEqual({type, <<"a  b">>}, p(<<"  Type   a  b ">>)),
+     ?_assertEqual({type, <<"café"/utf8>>}, p(<<"type café"/utf8>>))].
