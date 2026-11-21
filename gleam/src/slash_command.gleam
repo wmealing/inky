@@ -9,6 +9,7 @@
 
 import gleam/list
 import gleam/string
+import splitter
 
 pub type Command {
   Bare
@@ -16,22 +17,20 @@ pub type Command {
 }
 
 pub fn parse(text: String, names: List(String)) -> Result(Command, Nil) {
-  let #(head, rest) =
-    string.trim(text)
-    |> string.to_graphemes
-    |> list.split_while(fn(g) { !is_space(g) })
-  let name = case string.split_once(string.concat(head), "@") {
+  let #(head, _, rest) =
+    splitter.new(spaces) |> splitter.split(string.trim(text))
+  let name = case string.split_once(head, "@") {
     Ok(#(_, "")) -> Error(Nil)
     Ok(#(name, _bot)) -> Ok(name)
-    Error(Nil) -> Ok(string.concat(head))
+    Error(Nil) -> Ok(head)
   }
   case name {
     Ok(name) ->
       case list.contains(names, string.lowercase(name)) {
         True ->
-          case list.drop_while(rest, is_space) {
-            [] -> Ok(Bare)
-            args -> Ok(Args(string.concat(args)))
+          case string.trim_start(rest) {
+            "" -> Ok(Bare)
+            args -> Ok(Args(args))
           }
         False -> Error(Nil)
       }
@@ -39,7 +38,5 @@ pub fn parse(text: String, names: List(String)) -> Result(Command, Nil) {
   }
 }
 
-/// What a regex's \s is; "\r\n" is one grapheme.
-fn is_space(g: String) -> Bool {
-  list.contains([" ", "\t", "\n", "\r", "\r\n", "\u{000B}", "\u{000C}"], g)
-}
+/// What a regex's \s is.
+const spaces = [" ", "\t", "\n", "\r", "\u{000B}", "\u{000C}"]

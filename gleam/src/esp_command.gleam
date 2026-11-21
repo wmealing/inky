@@ -28,15 +28,9 @@ import gleam/dynamic.{type Dynamic}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam/regexp
 import gleam/string
+import route.{type Answer as Response, Pass, Reply, ReplyPre}
 import slash_command
-
-pub type Response {
-  Reply(String)
-  ReplyPre(String)
-  Pass
-}
 
 pub type Advert {
   Advert(
@@ -150,17 +144,16 @@ fn run(command: Command, context: Dynamic) -> Response {
 // Parsing (pure) ------------------------------------------------------------
 
 pub fn parse(args: String) -> Command {
-  let words =
-    string.split(string.trim(args), " ") |> list.filter(fn(w) { w != "" })
+  let words = route.words(args)
   case list.map(words, string.lowercase) {
     [] | ["status"] -> Overview
     ["help"] -> Help
     ["heard"] | ["last"] -> LastHeard
     ["scan"] -> Ask(Scan(default_scan_s * 1000))
     ["scan", secs] ->
-      case int.parse(string.replace(secs, "s", "")) {
-        Ok(s) if s >= 1 && s <= 30 -> Ask(Scan(s * 1000))
-        _ -> Unknown(args)
+      case route.int_between(string.replace(secs, "s", ""), 1, 30) {
+        Ok(s) -> Ask(Scan(s * 1000))
+        Error(Nil) -> Unknown(args)
       }
     ["gatt", mac] | ["list", mac] -> with_mac(mac, args, GattList)
     ["read", mac, uuid] -> with_mac(mac, args, GattRead(_, uuid))
@@ -200,18 +193,27 @@ fn http(host, port, path, args) {
 }
 
 fn with_mac(mac: String, args: String, make: fn(String) -> Req) -> Command {
-  let assert Ok(re) = regexp.from_string("^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
-  case regexp.check(re, mac) {
+  case is_mac(mac) {
     True -> Ask(make(mac))
     False -> Unknown(args)
   }
 }
 
+/// "aa:bb:cc:dd:ee:ff", lower case.
+fn is_mac(mac: String) -> Bool {
+  let parts = string.split(mac, ":")
+  list.length(parts) == 6
+  && list.all(parts, fn(part) {
+    string.length(part) == 2
+    && list.all(string.to_graphemes(part), string.contains(
+      "0123456789abcdef",
+      _,
+    ))
+  })
+}
+
 fn port_number(s: String) -> Result(Int, Nil) {
-  case int.parse(s) {
-    Ok(p) if p > 0 && p < 65_536 -> Ok(p)
-    _ -> Error(Nil)
-  }
+  route.int_between(s, 1, 65_535)
 }
 
 /// How long to wait: a background scan may hold the radio first (scan_ms,

@@ -28,15 +28,9 @@ import gleam/erlang/process
 import gleam/int
 import gleam/list
 import gleam/string
+import route.{type Answer, Pass, Reply}
 import slash_command
 import splitter
-
-pub type Answer {
-  Reply(String)
-  /// bravia_remote:message/0's buttons.
-  ReplyKeyboard(text: String, rows: Dynamic)
-  Pass
-}
 
 pub type Command {
   Help
@@ -143,9 +137,7 @@ pub fn handle(text: String, _context: Dynamic) -> Answer {
 
 pub fn parse(args: String) -> Command {
   let args = string.trim(args)
-  let words =
-    string.split(string.lowercase(args), " ") |> list.filter(fn(w) { w != "" })
-  case words {
+  case route.words(string.lowercase(args)) {
     [] | ["help"] | ["setup"] -> Help
     ["status"] -> Status
     ["on"] | ["power", "on"] | ["turn", "on"] -> Power(True)
@@ -175,16 +167,9 @@ pub fn parse(args: String) -> Command {
 }
 
 fn remote(word, n, args) {
-  case list.key_find(keys, word), presses(n) {
+  case list.key_find(keys, word), route.int_between(n, 1, max_presses) {
     Ok(key), Ok(times) -> Key(key, times)
     _, _ -> Unknown(args)
-  }
-}
-
-fn presses(n) {
-  case int.parse(n) {
-    Ok(times) if times >= 1 && times <= max_presses -> Ok(times)
-    _ -> Error(Nil)
   }
 }
 
@@ -199,24 +184,17 @@ fn volume(rest) {
     ["up"] -> VolumeBy(step)
     ["down"] -> VolumeBy(-step)
     [dir, n] if dir == "up" || dir == "down" ->
-      case level(n), dir {
+      case route.int_between(n, 0, 100), dir {
         Ok(l), "up" -> VolumeBy(l)
         Ok(l), _ -> VolumeBy(-l)
         Error(Nil), _ -> Unknown("volume " <> dir <> " " <> n)
       }
     [n] ->
-      case level(n) {
+      case route.int_between(n, 0, 100) {
         Ok(l) -> Volume(l)
         Error(Nil) -> Unknown("volume " <> n)
       }
     _ -> Unknown(string.join(["volume", ..rest], " "))
-  }
-}
-
-fn level(n) {
-  case int.parse(n) {
-    Ok(l) if l >= 0 && l <= 100 -> Ok(l)
-    _ -> Error(Nil)
   }
 }
 
@@ -555,6 +533,7 @@ fn configured() -> Bool
 @external(erlang, "bravia", "has_key")
 fn has_key() -> Bool
 
+/// {reply_keyboard, ...}, or {reply, ...} when the TV isn't set up.
 @external(erlang, "bravia_remote", "message")
 fn remote_message() -> Answer
 

@@ -21,14 +21,10 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/regexp
 import gleam/string
+import route.{type Answer, Pass, Reply}
 import slash_command
 import tuya
 import tuya_plug.{type Outlet, type Problem, type Status, Main, Usb}
-
-pub type Answer {
-  Reply(String)
-  Pass
-}
 
 pub type Command {
   Status
@@ -56,8 +52,7 @@ pub fn handle(text: String, _context: Dynamic) -> Answer {
 // Parsing (pure) ------------------------------------------------------------
 
 pub fn parse(args: String) -> Command {
-  let words =
-    string.split(string.trim(args), " ") |> list.filter(fn(w) { w != "" })
+  let words = route.words(args)
   case list.reverse(list.map(words, string.lowercase)) {
     [] | ["status"] | ["list"] -> Status
     ["help"] | ["setup"] -> Help

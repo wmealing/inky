@@ -15,11 +15,12 @@
 
 import gleam/list
 import gleam/string
+import route
 import slash_command
 
 pub fn candidates(text: String) -> List(String) {
   text
-  |> words
+  |> route.words
   |> list.map(strip)
   |> list.filter(looks_like_file)
   |> list.unique
@@ -27,7 +28,7 @@ pub fn candidates(text: String) -> List(String) {
 
 pub fn request(text: String) -> Result(String, Nil) {
   case slash_command.parse(text, ["/get"]) {
-    Ok(slash_command.Args(path)) -> one_path(words(path))
+    Ok(slash_command.Args(path)) -> one_path(route.words(path))
     Ok(slash_command.Bare) -> Error(Nil)
     Error(Nil) -> spoken(text)
   }
@@ -36,7 +37,7 @@ pub fn request(text: String) -> Result(String, Nil) {
 /// "please send me the file x.md please?" -> "x.md".
 fn spoken(text: String) -> Result(String, Nil) {
   let ws =
-    words(trim_end(string.trim(text), "?!."))
+    route.words(trim_end(string.trim(text), "?!."))
     |> drop_words([["please"], ["can", "you"], ["could", "you"]])
   case ws {
     [verb, ..rest] ->
@@ -83,15 +84,6 @@ fn drop_words(ws: List(String), prefixes: List(List(String))) -> List(String) {
       }
     }
   }
-}
-
-fn words(text: String) -> List(String) {
-  text
-  |> string.replace("\r", " ")
-  |> string.replace("\n", " ")
-  |> string.replace("\t", " ")
-  |> string.split(" ")
-  |> list.filter(fn(w) { w != "" })
 }
 
 /// Quotes, brackets and sentence punctuation around a word.
