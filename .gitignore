@@ -31,8 +31,9 @@ foo.md
 # Query/answer log (conversation_log, relative to the run directory)
 conversations/
 
-# Gleam build output (scripts/gleam-gen.sh writes src/gleam/, which is committed)
+# Gleam build output, and the Erlang scripts/gleam-gen.sh generates from it
 gleam/build/
+src/gleam/
 
 # Local credentials: never committed, never deployed (RSYNC_EXCLUDES)
 creds/

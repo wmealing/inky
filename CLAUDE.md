@@ -16,8 +16,10 @@ be written in gleam.
 Gleam lives in `gleam/` and is compiled to Erlang source by `scripts/gleam-gen.sh`
 (rebar3's pre-compile hook): inky's modules into `src/gleam/`, each Hex package
 (gleam_stdlib, telega and what it needs) into `src/gleam/deps/<package>/`. The output
-is committed, since the NUC builds without Hex. A Gleam package that is really a rebar3
-one (telega's `telemetry`) goes in `rebar.config` instead.
+is gitignored and not deployed: every build needs Gleam, the NUC included, which
+generates its own from `gleam/` (fetching packages from Hex the first time). A Gleam
+package that is really a rebar3 one (telega's `telemetry`) goes in `rebar.config`
+instead.
 
 ## Commands
 
@@ -113,8 +115,8 @@ rebar3 as prod release                      # self-contained, bundled ERTS (what
 ### Configuration
 
 `config/sys.config` and `config/bot.config` are gitignored; copy the `.example` files.
-`sys.config.example` documents every setting. Requires Erlang/OTP 27+ and a local
-Ollama at `http://localhost:11434`.
+`sys.config.example` documents every setting. Requires Erlang/OTP 27+, Gleam (on
+the NUC too) and a local Ollama at `http://localhost:11434`.
 
 ## Layout
 

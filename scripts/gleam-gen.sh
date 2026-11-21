@@ -3,21 +3,16 @@
 # Erlang source in src/gleam/ (src/gleam/deps/<package>/ for the packages:
 # gleam_stdlib, telega and what it needs), which is then built like any
 # other source: by rebar3, by make hot on the NUC's own compiler, by the NUC's
-# release build. The output is committed, so only the machine editing .gleam
-# files needs Gleam.
-#
-# It regenerates only in a git checkout with Gleam installed. Anywhere else
-# it builds what's committed: ~/inky on the NUC (deploys rsync without .git)
-# has Gleam too, but regenerating there would fetch the stdlib from Hex over
-# its flaky Wi-Fi during a deploy, and with its own Gleam version.
+# release build. The output isn't committed: every machine that builds inky,
+# the NUC included, needs Gleam, and fetches the packages from Hex the first
+# time (gleam/build/packages keeps them after that).
 #
 # Only files whose contents changed are rewritten, so rebar3 doesn't
 # recompile the rest. Run from the repo root (rebar3's hooks do).
 set -e
 
-if [ ! -d .git ] || ! command -v gleam >/dev/null 2>&1; then
-    [ -d src/gleam/deps ] && exit 0
-    echo "gleam-gen: src/gleam/ is missing, and this isn't a git checkout with gleam installed" >&2
+if ! command -v gleam >/dev/null 2>&1; then
+    echo "gleam-gen: gleam is not installed (https://gleam.run); inky's Gleam modules need it" >&2
     exit 1
 fi
 
