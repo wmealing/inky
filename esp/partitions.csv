@@ -1,0 +1,8 @@
+# The inky ESP's partitions (16MB flash). AtomVM finds boot.avm and main.avm
+# by name; the stock table leaves the app 1.75MB, too little with NimBLE.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x6000,
+phy_init, data, phy,     0xf000,   0x1000,
+factory,  app,  factory, 0x10000,  0x300000,
+boot.avm, data, phy,     0x310000, 0x80000,
+main.avm, data, phy,     0x390000, 0x200000,

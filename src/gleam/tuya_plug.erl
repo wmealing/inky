@@ -114,7 +114,7 @@ pick(Query, Plugs) ->
 find(Query) ->
     pick(Query, all()).
 
--spec point(gleam@dict:dict(GAK, gleam@dynamic:dynamic_()), GAK, gleam@dynamic@decode:decoder(GDW)) -> gleam@option:option(GDW).
+-spec point(gleam@dict:dict(GHD, gleam@dynamic:dynamic_()), GHD, gleam@dynamic@decode:decoder(GKP)) -> gleam@option:option(GKP).
 point(Dps, Dp, Decoder) ->
     _pipe = gleam_stdlib:map_get(Dps, Dp),
     _pipe@1 = gleam@result:'try'(_pipe, fun(V) ->

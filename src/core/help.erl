@@ -54,6 +54,7 @@ command_lines() ->
      <<"/plug -- the smart plugs: status and power draw, /plug <name> on|off "
        "(or \"turn off the <name>\")">>,
      <<"/remote -- buttons for everything I can switch: TV, Nest Hub, plugs, washer/dryer">>,
+     <<"/esp -- the ESP32 nodes: what they hear (/esp heard, /esp scan), GATT reads, probes">>,
      <<"/grill -- the iGrill thermometer: status, setup, set a probe's target (/grill 63)">>,
      <<"/owners -- who owns which device">>,
      <<"\"where is X\", \"X belongs to Y\", \"I am <name>\" -- device ownership">>,

@@ -184,6 +184,15 @@
 	   %% Configure a device with {bt, <<"aa:bb:..">>} in its ids.
 	   {bt, [{interval, 60000}, {scan_s, 10}, {discover_rssi, -80}]},
 
+	   %% ESP32 nodes (esp_link, /esp; firmware and setup in esp/): BLE scans
+	   %% from other rooms, reported as bt is, and probes on request. Off
+	   %% without a token (esp/config/secrets.config's, 16+ bytes). A node
+	   %% named in rooms also places the devices it hears at room_rssi or
+	   %% louder in that room.
+	   {esp, [{token, <<"...">>}, {port, 4380},
+	          {scan_every_ms, 30000}, {scan_ms, 8000},
+	          {rooms, #{<<"inky-esp">> => <<"lounge">>}}, {room_rssi, -75}]},
+
 	   %% Which sources may create devices for identifiers nobody
 	   %% configured. Off for BLE (T2) by default: phones rotate BLE
 	   %% addresses, and each rotation would become a new device. (bt

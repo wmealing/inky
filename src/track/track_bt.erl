@@ -48,6 +48,8 @@
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 %% Exported for tests and the shell.
 -export([parse_scan/1, parse_info/1, parse_devices/1, stable/2, scan/2]).
+%% For esp_link, which reports BLE the same way.
+-export([configured/0]).
 
 -define(DEFAULT_INTERVAL, 60000).
 -define(DEFAULT_SCAN_S, 10).

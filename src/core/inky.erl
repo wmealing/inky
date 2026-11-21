@@ -154,6 +154,7 @@ routes() ->
      {<<"/crashes">>, fun crash_command:handle/2},
      {<<"/stats">>, fun stats_command:handle/2},                %% host, processes, crashes
      {<<"/plug">>, fun tuya_command:handle/2},                 %% also "turn off the <plug>"
+     {<<"/esp">>, fun esp_command:handle/2},                   %% the ESP32 nodes
      {<<"track_chat">>, fun(T, #{user := U}) -> track_chat:handle(T, U) end},  %% "graviton belongs to athene"
      {<<"run">>, fun run_command/2}].   %% "run date -u", so the model can't invent output
 

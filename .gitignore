@@ -22,7 +22,6 @@ config/sys.config
 config/bot.config 
 
 
-
 # Fact store (fact_store default path, relative to the run directory)
 data/
 priv/version
@@ -37,3 +36,9 @@ gleam/build/
 
 # Local credentials: never committed, never deployed (RSYNC_EXCLUDES)
 creds/
+
+# The ESP firmware (esp/): Wi-Fi and link secrets, and build output
+esp/config/secrets.config
+esp/app/src/esp_secrets.erl
+esp/app/build/
+esp/avm_ble/build/
