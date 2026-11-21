@@ -187,8 +187,8 @@ basic_auth(Id, Secret) ->
 %% Persistence of the rotating refresh token (a secret -> mode 0600).
 
 file_path() ->
-    application:get_env(inky, smartthings_token_file,
-                        filename:join(track:data_dir(), "smartthings.oauth")).
+    inky_env:get([smartthings_token_file],
+                 filename:join(track:data_dir(), "smartthings.oauth")).
 
 read_file() ->
     case file:consult(file_path()) of

@@ -26,8 +26,8 @@ start_link() ->
 %% -- so adding a sensor is just adding a module. Set the `sensors` app env
 %% to an explicit list to override (e.g. to disable one on a given host).
 sensors() ->
-    case application:get_env(inky, sensors) of
-        {ok, Mods} when is_list(Mods) -> Mods;
+    case inky_env:get([sensors], undefined) of
+        Mods when is_list(Mods) -> Mods;
         _ -> discover()
     end.
 

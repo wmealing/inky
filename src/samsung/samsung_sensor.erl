@@ -26,7 +26,7 @@ description() ->
       "phase, finish time, whether remote control is enabled.">>.
 
 interval() ->
-    proplists:get_value(interval, application:get_env(inky, smartthings, []), 60000).
+    inky_env:get([smartthings, interval], 60000).
 
 %% One call for the list, one per appliance, each capped at 8s.
 read_timeout() -> 30000.
