@@ -65,7 +65,7 @@ render_unprompted_test() ->
     ?assertEqual(nomatch, re:run(T, "## Question|## Answer|answered by")).
 
 %% message_user logs what it sends, with its label; here Telegram isn't
-%% running, so the entry also carries why it wasn't sent.
+%% running, so the entry also carries why it wasn't sent. recent/1 has it too.
 message_user_logged_test() ->
     Dir = string:trim(os:cmd("mktemp -d")),
     {ok, Pid} = message_user:start_link(#{log_dir => Dir}),
@@ -76,7 +76,9 @@ message_user_logged_test() ->
         {ok, Text} = file:read_file(File),
         ?assertMatch({match, _}, re:run(Text, "- started by: inky \\(alert \\(appliances\\)\\)")),
         ?assertMatch({match, _}, re:run(Text, "- error: not sent: ")),
-        ?assertMatch({match, _}, re:run(Text, "## Message\\n\\nDryer has finished.\\n$"))
+        ?assertMatch({match, _}, re:run(Text, "## Message\\n\\nDryer has finished.\\n$")),
+        ?assertMatch([{_, <<"alert (appliances)">>, <<"Dryer has finished.">>}], message_user:recent(0)),
+        ?assertEqual([], message_user:recent(erlang:system_time(millisecond) + 1000))
     after
         gen_server:stop(Pid),
         os:cmd("rm -rf " ++ Dir)

@@ -39,6 +39,8 @@ command_lines() ->
        "\"forget memory 3\" -- things to keep">>,
      <<"\"remind me to X at 7pm\" (or in 20 minutes, tomorrow, on friday at 9am), "
        "\"reminders\", \"cancel reminder 3\" -- reminders">>,
+     <<"\"good morning\" (or /morning) -- weather, today's reminders, what happened "
+       "while you were away; it also comes by itself each morning">>,
      <<"/todo <what to do> (or \"todo: ...\") -- add to the todo list">>,
      <<"/todo (or \"todos\") -- list what's waiting, numbered">>,
      <<"/todo show 2 (or \"todo 2\") -- one todo in full">>,

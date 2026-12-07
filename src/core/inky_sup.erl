@@ -33,6 +33,7 @@ init(top) ->
          worker(reminder_server),    %% "remind me to ...": stores and sends them
          worker(memory_store),       %% "remember that ...": what the user asked to keep
          worker(todo_runner),        %% "todo run": works through ~/inky-work/todo.md
+         worker(morning),            %% the daily brief: weather, reminders, while you were away
          %% Owns the SmartThings token (OAuth refresh + rotating-token
          %% persistence); idle when not configured, no I/O at init.
          worker(smartthings_auth),

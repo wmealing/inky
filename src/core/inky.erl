@@ -71,6 +71,7 @@ handle_message(ChatId, Text, Username, ReplyTo) ->
     Ctx = #{chat => ChatId, user => Username, reply_to => ReplyTo},
     case validate:for(Username) of
         true ->
+            morning:seen(ChatId, Text),
             route(Text, Ctx);
         false ->
             inky_telegram:send(ChatId, <<"NOT VALID USER - STOP SENDING MESSAGES HERE">>)
@@ -139,6 +140,7 @@ routes() ->
     [{<<"tv text">>, fun bravia_remote:reply/2},              %% text for the TV
      {<<"hub text">>, fun home_remote:reply/2},               %% text for the Hub to say
      {<<"command">>, fun command/2},
+     {<<"morning">>, fun morning:handle/2},                    %% "good morning", "/morning"
      {<<"reminder">>, fun reminder:handle/2},                  %% "remind me to ..."
      {<<"memory">>, fun memory:handle/2},                      %% "remember that ...", "memories"
      {<<"todo">>, fun todo:handle/2},                          %% "todo: ...", "todo run"

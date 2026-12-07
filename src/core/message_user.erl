@@ -7,10 +7,13 @@
 %%
 %% Each is recorded by conversation_log as started by the bot, under From
 %% ("alert (appliances)", "presence", "lifecycle"), with the error if
-%% Telegram didn't take it.
+%% Telegram didn't take it. The last ?KEEP are kept in memory too, for
+%% recent/1 (the morning brief's "while you were away").
 
--export([start_link/0, start_link/1, send/1, send/2, send_sync/2, send_sync/3]).
+-export([start_link/0, start_link/1, send/1, send/2, send_sync/2, send_sync/3, recent/1]).
 -export([init/1, handle_call/3, handle_cast/2]).
+
+-define(KEEP, 50).
 
 start_link() ->
     start_link(#{}).
@@ -40,15 +43,28 @@ send_sync(Message, From, Timeout) ->
     catch exit:Reason -> {error, Reason}
     end.
 
+%% What was sent from Since (erlang:system_time(millisecond)) on, oldest
+%% first, as {At, From, Text}. Only since this process started.
+-spec recent(integer()) -> [{integer(), binary(), binary()}].
+recent(Since) ->
+    gen_server:call(?MODULE, {recent, Since}).
+
 init(Opts) ->
     {ok, Opts}.
 
 handle_call({send, Message, From}, _From, Opts) ->
-    {reply, deliver(Message, From, Opts), Opts}.
+    {reply, deliver(Message, From, Opts), kept(Message, From, Opts)};
+handle_call({recent, Since}, _From, Opts) ->
+    {reply, lists:reverse([E || {At, _, _} = E <- maps:get(sent, Opts, []), At >= Since]), Opts}.
 
 handle_cast({send, Message, From}, Opts) ->
     deliver(Message, From, Opts),
-    {noreply, Opts}.
+    {noreply, kept(Message, From, Opts)}.
+
+kept(Message, From, Opts) ->
+    Entry = {erlang:system_time(millisecond), unicode:characters_to_binary(From),
+             unicode:characters_to_binary(Message)},
+    Opts#{sent => lists:sublist([Entry | maps:get(sent, Opts, [])], ?KEEP)}.
 
 deliver(Message, From, Opts) ->
     Chat = inky_telegram:owner(),

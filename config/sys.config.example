@@ -123,6 +123,17 @@
 			{mailbox_alert, 100},
 			{table_alert_pct, 80}]},
 
+	 %% The morning brief (morning): weather, today's reminders, and what
+	 %% inky sent since your last message, to owner_chat_id once a day. It
+	 %% goes with your first message from `from' on, or at `at' if you
+	 %% haven't written, and not from `until'. "good morning" or /morning
+	 %% asks for it any time, even with enabled false.
+	 {morning, [{enabled, true},
+		    {from, "05:00"},
+		    {at, "11:00"},
+		    {until, "14:00"},
+		    {file, "data/morning.term"}]},
+
 	 %% "remember that ..." (memory_store). Relative paths resolve against the
 	 %% release's working directory -- not priv/, which a deploy replaces.
 	 {memory, [{file, "data/memory.dets"}]},

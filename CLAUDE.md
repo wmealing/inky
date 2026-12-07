@@ -137,7 +137,7 @@ and track sources are discovered by behaviour, so a module's folder is purely fo
 
 **Supervision tree** (`inky_sup`, one_for_one): children start in order and stop in
 reverse, each after everything it calls: `message_user`, `ollama_worker`, `speech`,
-`reminder_server`, `memory_store`, `todo_runner`, `smartthings_auth`, `track_sup`, a
+`reminder_server`, `memory_store`, `todo_runner`, `morning`, `smartthings_auth`, `track_sup`, a
 `telegram` group (rest_for_one: `inky`, then `telegram_poller`, the long poll, which
 hands it updates), and last `inky_sensor_sup` (beam_sensor watches inky and would
 otherwise alert "inky is not running" on every boot). Each subsystem supervisor has its
@@ -249,6 +249,11 @@ naming is `track_chat`, the inventory `device_tool` (`/devices`), "who's home"
   cloud (`sys.config.example`).
 - Samsung washer/dryer (`smartthings`, `smartthings_auth` for the rotating OAuth
   token, `samsung_sensor`, `samsung_controller`): cloud only.
+- Morning brief (`morning`, a Gleam actor registered as `morning`; wording and timing
+  rules in `morning_brief`; `morning_ffi.erl` for inky's side): weather, today's
+  reminders and what inky sent since your last message, once a day with your first
+  message from 05:00 or at 11:00, whichever comes first; "good morning" or `/morning`
+  any time. "Away" uses `message_user:recent/1`, kept in memory only.
 - Memory (`memory` route, `memory_store`, `memory_tool`): "remember that X" keeps X
   exactly, in DETS; "memories", "what do you remember about X", "forget memory 3"; the
   model searches it with `recall_memory`. Nothing is inferred from conversation: the
