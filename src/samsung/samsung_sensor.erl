@@ -13,7 +13,7 @@
 -export([name/0, description/0, interval/0, init/0, read/1, format/1,
          read_timeout/0, keywords/0, alerts/2, resolved/1]).
 -ifdef(TEST).
--export([finished/3, started/3, device_line/2]).
+-export([finished/3, started/3, observe/2, device_line/2]).
 -endif.
 
 %% The device list barely changes, so it's fetched again only this often.
@@ -79,8 +79,13 @@ observe({#{id := Id} = D, {ok, Status}},
      State#{last => Last#{Id => Machine},
             finished => Fin#{Id => Done},
             started => Run#{Id => Begun}}};
-observe({D, {error, Reason}}, State) ->
-    {D#{error => Reason}, State}.
+%% A failed status read keeps what was known: dropping the flags would end
+%% the device's alert quietly, and the next good read would announce it
+%% again ("Dryer has finished." after every network blip).
+observe({#{id := Id} = D, {error, Reason}},
+        #{finished := Fin, started := Run} = State) ->
+    {D#{error => Reason, finished => maps:get(Id, Fin, false),
+        started => maps:get(Id, Run, false)}, State}.
 
 %% Whether to say a cycle has finished: it was running at the last poll and
 %% has now stopped. It stays true, so the alert stays active and isn't

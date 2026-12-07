@@ -67,6 +67,21 @@ alerts_test() ->
     ?assertEqual(silent, samsung_sensor:resolved({started, <<"w1">>})),
     ?assertEqual(silent, samsung_sensor:resolved({finished, <<"d1">>})).
 
+%% A failed read between polls keeps a finished cycle's alert active, so it
+%% isn't announced again when the reads work again.
+failed_read_keeps_alerts_test() ->
+    D = #{id => <<"d1">>, label => <<"Dryer">>, kind => dryer},
+    Poll = fun(Result, S) ->
+                   {R, S1} = samsung_sensor:observe({D, Result}, S),
+                   {samsung_sensor:alerts(#{devices => [R]}, x), S1}
+           end,
+    Finished = [{{finished, <<"d1">>}, <<"Dryer has finished.">>}],
+    {ok, S0} = samsung_sensor:init(),
+    {[], S1} = Poll({ok, #{machine_state => <<"run">>}}, S0),
+    {Finished, S2} = Poll({ok, #{machine_state => <<"stop">>}}, S1),
+    {Finished, S3} = Poll({error, timeout}, S2),
+    ?assertMatch({Finished, _}, Poll({ok, #{machine_state => <<"stop">>}}, S3)).
+
 device_line_test_() ->
     Status = smartthings:parse_status(status_json()),
     Now = calendar:rfc3339_to_system_time("2026-10-25T04:37:00Z", [{unit, second}]),
