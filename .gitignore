@@ -43,3 +43,6 @@ esp/config/secrets.config
 esp/app/src/esp_secrets.erl
 esp/app/build/
 esp/avm_ble/build/
+
+# macOS Finder metadata
+.DS_Store
