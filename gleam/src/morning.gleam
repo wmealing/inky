@@ -5,6 +5,9 @@
 //// morning sends none rather than a stale one in the afternoon. "good
 //// morning" or /morning (a route) asks for it any time, in any allowed chat.
 ////
+//// Someone using the Nest Hub (cast_sensor, hub_activity) counts as that
+//// first message too, unless [morning, hub] is false; it doesn't move "away".
+////
 //// "Away" is since your last message before this one, which is kept only in
 //// memory (12 hours back after a restart), as are message_user's sends. The
 //// day it last went out is kept in `file`, so a restart doesn't repeat it.
@@ -12,11 +15,13 @@
 //// gathers the parts and sends them, an actor registered as `morning`.
 ////
 //// Settings (inky_env, read when used): [morning, enabled] (default true;
-//// the route works regardless), from, at, until ("HH:MM"), file.
+//// the route works regardless), hub (default true), from, at, until
+//// ("HH:MM"), file.
 ////
 //// Written in Gleam, compiled to src/gleam/morning.erl. From Erlang:
 //// start_link() for inky_sup ({ok, Pid}); seen(Chat, Text), from inky for
-//// every message from an allowed user before it is routed; handle/2, the
+//// every message from an allowed user before it is routed; hub_used(), from
+//// cast_sensor; handle/2, the
 //// route, {reply, Text} or pass. morning_ffi.erl is its view of inky.
 
 import gleam/dynamic.{type Dynamic}
@@ -33,6 +38,7 @@ import route.{type Answer, Pass, Reply}
 pub opaque type Message {
   Seen(chat: Int, text: String, at: Int)
   Brief(chat: Int, reply: Subject(String))
+  HubUsed
   Tick
 }
 
@@ -90,6 +96,14 @@ pub fn seen(chat: Int, text: String) -> Nil {
   }
 }
 
+/// Someone used the Nest Hub. Nothing if the actor isn't running.
+pub fn hub_used() -> Nil {
+  case process.named(name()) {
+    Ok(_) -> process.send(process.named_subject(name()), HubUsed)
+    Error(Nil) -> Nil
+  }
+}
+
 /// The route: "good morning", "/morning".
 pub fn handle(text: String, context: Dynamic) -> Answer {
   case morning_brief.is_request(text) {
@@ -126,6 +140,11 @@ fn on_message(state: State, message: Message) -> actor.Next(State, Message) {
             }),
           )
         }
+        False -> state
+      }
+    HubUsed ->
+      case hub_enabled() {
+        True -> send_if_due(state, MessageTrigger)
         False -> state
       }
     Tick -> send_if_due(state, TimerTrigger) |> schedule
@@ -253,6 +272,9 @@ fn setting(key: String, default: String) -> String
 
 @external(erlang, "morning_ffi", "enabled")
 fn enabled() -> Bool
+
+@external(erlang, "morning_ffi", "hub_enabled")
+fn hub_enabled() -> Bool
 
 @external(erlang, "morning_ffi", "file")
 fn file() -> String

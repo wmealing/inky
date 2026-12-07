@@ -70,3 +70,38 @@ command_parse_test_() ->
      ?_assertEqual(stop, P(<<"STOP">>)),
      ?_assertEqual({unknown, <<"dance">>}, P(<<"dance">>)),
      ?_assertEqual(pass, cast_command:handle(<<"/hubble">>, #{}))].
+
+%% hub_activity: a person using the Hub, not inky speaking on it.
+hub_activity_test_() ->
+    Frame = {reading, idle, 0.5, false},
+    Music = {reading, {app, <<"Spotify">>, <<"PLAYING">>}, 0.5, false},
+    Inky = {reading, inky, 0.5, false},
+    Used = fun(Before, Now) -> hub_activity:used(Before, Now) end,
+    [?_assertNot(Used(none, Music)),
+     ?_assertNot(Used({some, Frame}, Frame)),
+     ?_assert(Used({some, Frame}, Music)),
+     ?_assert(Used({some, Music}, Frame)),
+     ?_assert(Used({some, Music}, {reading, {app, <<"Spotify">>, <<"PAUSED">>}, 0.5, false})),
+     ?_assert(Used({some, Frame}, {reading, idle, 0.6, false})),
+     ?_assert(Used({some, Frame}, {reading, idle, 0.5, true})),
+     ?_assertNot(Used({some, Frame}, {reading, idle, 0.501, false})),
+     ?_assertNot(Used({some, Frame}, Inky)),
+     ?_assertNot(Used({some, Inky}, Frame))].
+
+%% cast_sensor's reading for it: the photo frame is idle, inky's clips are inky.
+activity_reading_test_() ->
+    App = fun(Id, Idle) -> #{id => Id, name => Id, session => <<"s">>, transport => <<"t">>,
+                             text => <<>>, media => true, idle => Idle} end,
+    Status = fun(A) -> #{volume => 0.5, muted => false, app => A} end,
+    [?_assertEqual({reading, idle, 0.5, false},
+                   cast_sensor:activity_reading(Status(undefined), none)),
+     ?_assertEqual({reading, idle, 0.5, false},
+                   cast_sensor:activity_reading(Status(App(<<"E8C28D3C">>, true)), none)),
+     ?_assertEqual({reading, inky, 0.5, false},
+                   cast_sensor:activity_reading(Status(App(<<"CC1AD845">>, false)),
+                                                #{title => <<"inky">>, state => <<"PLAYING">>})),
+     ?_assertEqual({reading, {app, <<"CC1AD845">>, <<"PLAYING">>}, 0.5, false},
+                   cast_sensor:activity_reading(Status(App(<<"CC1AD845">>, false)),
+                                                #{title => <<"News">>, state => <<"PLAYING">>})),
+     ?_assertEqual({reading, {app, <<"YouTube">>, <<>>}, 0.5, false},
+                   cast_sensor:activity_reading(Status(App(<<"YouTube">>, false)), none))].

@@ -6,7 +6,7 @@
 %% empty, or an error the brief words.
 
 -export([name/0, chat/1, owner/0, now_ms/0, seconds_today/0, today/0, clock/1,
-         setting/2, enabled/0, file/0, read_sent/1, write_sent/2,
+         setting/2, enabled/0, hub_enabled/0, file/0, read_sent/1, write_sent/2,
          weather/0, reminders/1, recent/1, send/1, log/1]).
 
 -define(DEFAULT_FILE, "data/morning.term").
@@ -39,6 +39,9 @@ setting(Key, Default) ->
 
 enabled() ->
     inky_env:get([morning, enabled], true) =/= false.
+
+hub_enabled() ->
+    inky_env:get([morning, hub], true) =/= false.
 
 file() ->
     unicode:characters_to_binary(inky_env:get([morning, file], ?DEFAULT_FILE)).

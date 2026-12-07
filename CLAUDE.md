@@ -252,7 +252,8 @@ naming is `track_chat`, the inventory `device_tool` (`/devices`), "who's home"
 - Morning brief (`morning`, a Gleam actor registered as `morning`; wording and timing
   rules in `morning_brief`; `morning_ffi.erl` for inky's side): weather, today's
   reminders and what inky sent since your last message, once a day with your first
-  message from 05:00 or at 11:00, whichever comes first; "good morning" or `/morning`
+  message (or Nest Hub use, `hub_activity` from `cast_sensor`) from 05:00 or at 11:00,
+  whichever comes first; "good morning" or `/morning`
   any time. "Away" uses `message_user:recent/1`, kept in memory only.
 - Memory (`memory` route, `memory_store`, `memory_tool`): "remember that X" keeps X
   exactly, in DETS; "memories", "what do you remember about X", "forget memory 3"; the

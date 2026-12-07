@@ -127,8 +127,10 @@
 	 %% inky sent since your last message, to owner_chat_id once a day. It
 	 %% goes with your first message from `from' on, or at `at' if you
 	 %% haven't written, and not from `until'. "good morning" or /morning
-	 %% asks for it any time, even with enabled false.
+	 %% asks for it any time, even with enabled false. Someone using the
+	 %% Nest Hub counts as that first message unless hub is false.
 	 {morning, [{enabled, true},
+		    {hub, true},
 		    {from, "05:00"},
 		    {at, "11:00"},
 		    {until, "14:00"},

@@ -5,11 +5,17 @@
 %%
 %% Settings: {google_cast, [{mac, "3c:31:74:01:ba:87"}]} (or {host, ...}).
 %% Unconfigured, it says so rather than failing.
+%%
+%% When a reading shows someone used the Hub since the last one
+%% (hub_activity), morning hears of it: a sign you're up.
 
 -behaviour(inky_sensor).
 
 -export([name/0, description/0, interval/0, init/0, read/1, format/1,
          read_timeout/0, keywords/0]).
+-ifdef(TEST).
+-export([activity_reading/2]).
+-endif.
 
 name() -> <<"display">>.
 
@@ -27,7 +33,7 @@ keywords() ->
      <<"cast">>, <<"playing">>].
 
 init() ->
-    {ok, #{name => undefined}}.
+    {ok, #{name => undefined, last => none}}.
 
 read(State) ->
     case track:address(google_cast) of
@@ -45,12 +51,26 @@ read(State) ->
                                       end;
                                   _ -> none
                               end,
+                    Now = activity_reading(Status, Playing),
+                    hub_activity:used(maps:get(last, State1, none), Now) andalso morning:hub_used(),
                     {ok, Status#{configured => true, name => maps:get(name, State1),
-                                 playing => Playing}, State1};
+                                 playing => Playing}, State1#{last => {some, Now}}};
                 {error, _} = Err ->
                     Err
             end
     end.
+
+%% hub_activity's Reading. speech plays its clips titled "inky".
+activity_reading(#{volume := V, muted := Muted} = Status, Playing) ->
+    Showing = case {Status, Playing} of
+                  {_, #{title := <<"inky">>}} -> inky;
+                  {#{app := #{idle := false, id := Id}}, _} -> {app, Id, player(Playing)};
+                  _ -> idle
+              end,
+    {reading, Showing, float(V), Muted}.
+
+player(#{state := State}) -> State;
+player(_) -> <<>>.
 
 %% Its name from the Google Home app, asked once.
 named(Host, #{name := undefined} = State) ->
