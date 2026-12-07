@@ -60,13 +60,15 @@ client() {
 }
 
 # Compiles the client module in this node and runs it; from the repo root, where
-# hot reads the sources.
+# hot reads the sources. reload too, for the fingerprint/2 the node compares with.
 run_client() {
     cd "$here"
     client -noshell -eval '
-        {ok, M, B} = compile:file("scripts/inky_remote_client.erl", [binary, report]),
-        {module, M} = code:load_binary(M, "inky_remote_client.erl", B),
-        M:main(init:get_plain_arguments()).' -extra "$@"
+        [begin
+             {ok, M, B} = compile:file(F, [binary, report]),
+             {module, M} = code:load_binary(M, F, B)
+         end || F <- ["src/core/reload.erl", "scripts/inky_remote_client.erl"]],
+        inky_remote_client:main(init:get_plain_arguments()).' -extra "$@"
 }
 
 export NODE NUC_IP PORT SRC_DIR HOT_RESTART

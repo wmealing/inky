@@ -56,7 +56,7 @@ hot(Forced) ->
              end,
     Local = filelib:wildcard("src/**/*.erl") ++ filelib:wildcard("include/**/*.hrl"),
     [fail("~s: no such file here", [F]) || F <- Forced, not filelib:is_regular(F)],
-    Send = lists:usort([F || F <- Local, maps:get(F, Remote, none) =/= md5(F)] ++ Forced),
+    Send = lists:usort([F || F <- Local, maps:get(F, Remote, none) =/= fingerprint(F)] ++ Forced),
     [io:format("gone      ~s (deleted here; still loaded until a make deploy)~n", [F])
      || F <- maps:keys(Remote), not lists:member(F, Local)],
     Send =:= [] andalso begin io:format("no source changes to load~n"), halt(0) end,
@@ -80,6 +80,8 @@ hot(Forced) ->
             fail("reload:hot/2: ~p", [Other2])
     end.
 
-md5(F) ->
+%% reload:fingerprint/2, compiled from this tree by inky-remote.sh, so both
+%% sides hash alike.
+fingerprint(F) ->
     {ok, Bin} = file:read_file(F),
-    erlang:md5(Bin).
+    reload:fingerprint(F, Bin).

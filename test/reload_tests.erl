@@ -198,3 +198,20 @@ changed_header_recompiles_modules_not_sent({Dir, Root}) ->
     [?_assertMatch({ok, #{loaded := [{reload_hot_a, _, _}]}}, R),
      ?_assertEqual(2, reload_hot_a:v()),
      ?_assertEqual({ok, <<"-define(V, 2).\n">>}, file:read_file(filename:join(Root, "include/reload_hot.hrl")))].
+
+%% fingerprint/2: in the Erlang generated from Gleam, type variable names in
+%% specs and types don't count as a change; code does, and so does any change
+%% elsewhere.
+fingerprint_test_() ->
+    Gen = fun(Var, Body) ->
+                  iolist_to_binary(["-module(g).\n-type t(", Var, ") :: {t, ", Var, "}.\n",
+                                    "-spec f(list(", Var, ")) -> list(", Var, ").\n",
+                                    "f(", Body, ") ->\n    ", Body, ".\n"])
+          end,
+    G = "src/gleam/deps/x/g.erl",
+    [?_assertEqual(reload:fingerprint(G, Gen("WF", "X")), reload:fingerprint(G, Gen("WD", "X"))),
+     ?_assertNotEqual(reload:fingerprint(G, Gen("WF", "X")), reload:fingerprint(G, Gen("WF", "Y"))),
+     ?_assertNotEqual(reload:fingerprint("src/core/g.erl", Gen("WF", "X")),
+                      reload:fingerprint("src/core/g.erl", Gen("WD", "X"))),
+     ?_assertEqual(erlang:md5(<<"\"unterminated">>),
+                   reload:fingerprint(G, <<"\"unterminated">>))].

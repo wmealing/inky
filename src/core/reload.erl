@@ -25,7 +25,7 @@
 %%%-------------------------------------------------------------------
 -module(reload).
 
--export([run/0, hashes/1, hot/2, compile/2, restart/1, start_new/1]).
+-export([run/0, hashes/1, fingerprint/2, hot/2, compile/2, restart/1, start_new/1]).
 
 -define(EXIT_MARKER, "INKY_RELOAD_EXIT:").
 
@@ -208,8 +208,43 @@ home() ->
 -spec hashes(map()) -> #{string() => binary()}.
 hashes(Opts) ->
     Root = src_root(Opts),
-    maps:from_list([{F, erlang:md5(Bin)}
+    maps:from_list([{F, fingerprint(F, Bin)}
                     || F <- source_files(Root), {ok, Bin} <- [file:read_file(filename:join(Root, F))]]).
+
+%% What hashes/1 compares, and the client works out the same way (it compiles
+%% this module too). For the Erlang generated from Gleam (src/gleam/) the
+%% type-level forms (-spec, -type, -opaque, -callback) are left out: Gleam
+%% names their type variables differently from one compile to the next (WF on
+%% one machine, WD on another), so the Mac's and the NUC's output differed in
+%% a dozen packages without any change, and each make hot reloaded them all,
+%% restarting every process running gleam@otp@actor. Types don't change what
+%% runs. Anything that doesn't scan is hashed whole.
+-spec fingerprint(string(), binary()) -> binary().
+fingerprint("src/gleam/" ++ _, Bin) ->
+    case erl_scan:string(unicode:characters_to_list(Bin)) of
+        {ok, Tokens, _} ->
+            Code = [[{erl_scan:category(T), erl_scan:symbol(T)} || T <- Form]
+                    || Form <- forms(Tokens), not is_type_form(Form)],
+            erlang:md5(term_to_binary(Code, [deterministic, {minor_version, 2}]));
+        _ ->
+            erlang:md5(Bin)
+    end;
+fingerprint(_File, Bin) ->
+    erlang:md5(Bin).
+
+%% Tokens split into forms, each up to and including its dot.
+forms([]) -> [];
+forms(Tokens) ->
+    case lists:splitwith(fun(T) -> erl_scan:category(T) =/= dot end, Tokens) of
+        {Form, [Dot | Rest]} -> [Form ++ [Dot] | forms(Rest)];
+        {Form, []} -> [Form]
+    end.
+
+is_type_form([Minus, Attr | _]) ->
+    erl_scan:category(Minus) =:= '-'
+        andalso lists:member(erl_scan:symbol(Attr), [spec, type, opaque, callback]);
+is_type_form(_) ->
+    false.
 
 source_files(Root) ->
     filelib:wildcard("src/**/*.erl", Root) ++ filelib:wildcard("include/**/*.hrl", Root).
